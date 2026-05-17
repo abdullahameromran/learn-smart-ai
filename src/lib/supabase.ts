@@ -60,6 +60,15 @@ export type RecentSession = {
   created_at: string;
 };
 
+export type SessionMessage = {
+  id: string;
+  session_id: string;
+  role: "user" | "assistant" | "system";
+  content: string;
+  metadata: Record<string, unknown> | null;
+  created_at: string;
+};
+
 export type StudyTask = {
   id: string;
   title: string;
@@ -103,6 +112,8 @@ export type DashboardData = {
   recentSessions: RecentSession[];
   todayTasks: StudyTask[];
   weekStats: DailyStat[];
+  sessionXpTotal: number;
+  sessionStreakDays: number;
   monthSessionCount: number;
   deckCount: number;
   badgeCount: number;
@@ -120,6 +131,15 @@ export type CreateStudyTaskInput = {
   dueTime?: string | null;
   durationMin?: number | null;
   priority?: number;
+};
+
+export type SaveQuizAttemptInput = {
+  sessionId: string;
+  userId: string;
+  answers: Record<string, unknown>;
+  score: number;
+  maxScore: number;
+  timeTakenSec: number;
 };
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
@@ -166,6 +186,258 @@ export async function callAI(input: AiRequest): Promise<AiResponse> {
   return data;
 }
 
+export async function getSessionMessages(sessionId: string): Promise<SessionMessage[]> {
+  if (!supabase) throw new Error("Supabase is not configured.");
+
+  const { data, error } = await supabase
+    .from("messages")
+    .select("id,session_id,role,content,metadata,created_at")
+    .eq("session_id", sessionId)
+    .order("created_at", { ascending: true });
+
+  if (error) throw error;
+  const messages = (data ?? []) as SessionMessage[];
+  if (messages.some((message) => message.role === "assistant")) return messages;
+
+  const fallback = await getSavedToolMessages(sessionId);
+  if (!fallback.length) return messages;
+
+  const hasUserMessage = messages.some((message) => message.role === "user");
+  const hasAssistantMessage = messages.some((message) => message.role === "assistant");
+
+  return [
+    ...messages,
+    ...fallback.filter(
+      (message) =>
+        (message.role === "user" && !hasUserMessage) ||
+        (message.role === "assistant" && !hasAssistantMessage),
+    ),
+  ].sort((left, right) => Date.parse(left.created_at) - Date.parse(right.created_at));
+}
+
+async function getSavedToolMessages(sessionId: string): Promise<SessionMessage[]> {
+  if (!supabase) return [];
+
+  const [
+    homeworkResult,
+    quizResult,
+    flashcardDeckResult,
+    studyPlanResult,
+    mathResult,
+    writingResult,
+    oralResult,
+  ] = await Promise.all([
+    supabase
+      .from("homework_sessions")
+      .select("question,answer,created_at")
+      .eq("session_id", sessionId)
+      .order("created_at", { ascending: true })
+      .limit(1)
+      .maybeSingle(),
+    supabase
+      .from("quizzes")
+      .select("id,title,created_at")
+      .eq("session_id", sessionId)
+      .order("created_at", { ascending: true })
+      .limit(1)
+      .maybeSingle(),
+    supabase
+      .from("flashcard_decks")
+      .select("id,title,created_at")
+      .eq("session_id", sessionId)
+      .order("created_at", { ascending: true })
+      .limit(1)
+      .maybeSingle(),
+    supabase
+      .from("study_plans")
+      .select("title,goal,ai_schedule,created_at")
+      .eq("session_id", sessionId)
+      .order("created_at", { ascending: true })
+      .limit(1)
+      .maybeSingle(),
+    supabase
+      .from("math_problems")
+      .select("problem_text,final_answer,created_at")
+      .eq("session_id", sessionId)
+      .order("created_at", { ascending: true })
+      .limit(1)
+      .maybeSingle(),
+    supabase
+      .from("writing_sessions")
+      .select("original_text,improved_text,feedback,created_at")
+      .eq("session_id", sessionId)
+      .order("created_at", { ascending: true })
+      .limit(1)
+      .maybeSingle(),
+    supabase
+      .from("oral_sessions")
+      .select("topic,transcript,feedback,created_at")
+      .eq("session_id", sessionId)
+      .order("created_at", { ascending: true })
+      .limit(1)
+      .maybeSingle(),
+  ]);
+
+  if (homeworkResult.data) {
+    return synthesizeMessages(
+      sessionId,
+      homeworkResult.data.question,
+      homeworkResult.data.answer,
+      homeworkResult.data.created_at,
+    );
+  }
+
+  if (quizResult.data) {
+    const { data: questions } = await supabase
+      .from("quiz_questions")
+      .select("question_text,question_type,options,correct_answer,explanation,points,position")
+      .eq("quiz_id", quizResult.data.id)
+      .order("position", { ascending: true });
+
+    if (questions?.length) {
+      return synthesizeMessages(
+        sessionId,
+        quizResult.data.title,
+        JSON.stringify(
+          {
+            title: quizResult.data.title,
+            questions: questions.map((question) => ({
+              question_text: question.question_text,
+              question_type: question.question_type,
+              options: question.options ?? [],
+              correct_answer: question.correct_answer,
+              explanation: question.explanation,
+              points: question.points ?? 1,
+            })),
+          },
+          null,
+          2,
+        ),
+        quizResult.data.created_at,
+      );
+    }
+  }
+
+  if (flashcardDeckResult.data) {
+    const { data: cards } = await supabase
+      .from("flashcards")
+      .select("front,back,hint,position")
+      .eq("deck_id", flashcardDeckResult.data.id)
+      .order("position", { ascending: true });
+
+    if (cards?.length) {
+      return synthesizeMessages(
+        sessionId,
+        flashcardDeckResult.data.title,
+        JSON.stringify(
+          {
+            deck_title: flashcardDeckResult.data.title,
+            cards: cards.map((card) => ({
+              front: card.front,
+              back: card.back,
+              hint: card.hint,
+            })),
+          },
+          null,
+          2,
+        ),
+        flashcardDeckResult.data.created_at,
+      );
+    }
+  }
+
+  if (studyPlanResult.data) {
+    return synthesizeMessages(
+      sessionId,
+      studyPlanResult.data.goal || studyPlanResult.data.title,
+      JSON.stringify(
+        {
+          plan_title: studyPlanResult.data.title,
+          goal: studyPlanResult.data.goal,
+          weekly_schedule: studyPlanResult.data.ai_schedule ?? {},
+        },
+        null,
+        2,
+      ),
+      studyPlanResult.data.created_at,
+    );
+  }
+
+  if (mathResult.data) {
+    return synthesizeMessages(
+      sessionId,
+      mathResult.data.problem_text,
+      mathResult.data.final_answer,
+      mathResult.data.created_at,
+    );
+  }
+
+  if (writingResult.data) {
+    return synthesizeMessages(
+      sessionId,
+      writingResult.data.original_text,
+      JSON.stringify(
+        {
+          improved_text: writingResult.data.improved_text,
+          feedback: writingResult.data.feedback ?? {},
+        },
+        null,
+        2,
+      ),
+      writingResult.data.created_at,
+    );
+  }
+
+  if (oralResult.data) {
+    return synthesizeMessages(
+      sessionId,
+      oralResult.data.transcript || oralResult.data.topic,
+      JSON.stringify(
+        {
+          feedback: oralResult.data.feedback ?? {},
+          corrected_transcript: oralResult.data.transcript,
+          practice_sentences: [],
+        },
+        null,
+        2,
+      ),
+      oralResult.data.created_at,
+    );
+  }
+
+  return [];
+}
+
+function synthesizeMessages(
+  sessionId: string,
+  userContent: string | null,
+  assistantContent: string | null,
+  createdAt: string,
+): SessionMessage[] {
+  return [
+    userContent
+      ? {
+          id: `${sessionId}-saved-user`,
+          session_id: sessionId,
+          role: "user" as const,
+          content: userContent,
+          metadata: null,
+          created_at: createdAt,
+        }
+      : null,
+    assistantContent
+      ? {
+          id: `${sessionId}-saved-assistant`,
+          session_id: sessionId,
+          role: "assistant" as const,
+          content: assistantContent,
+          metadata: null,
+          created_at: createdAt,
+        }
+      : null,
+  ].filter((message): message is SessionMessage => Boolean(message));
+}
+
 export async function signInWithEmail(email: string, password: string) {
   if (!supabase) throw new Error("Supabase is not configured.");
   return supabase.auth.signInWithPassword({ email, password });
@@ -210,12 +482,18 @@ export async function getDashboardData(userId: string): Promise<DashboardData> {
     sessionsResult,
     tasksResult,
     statsResult,
+    xpSummaryResult,
     monthCountResult,
     deckCountResult,
     cardsDueCountResult,
     leaderboardResult,
     recentDecksResult,
     badgeCountResult,
+    homeworkHistoryResult,
+    mathHistoryResult,
+    writingHistoryResult,
+    studyPlanHistoryResult,
+    oralHistoryResult,
   ] = await Promise.all([
     supabase.from("profiles").select("*").eq("id", userId).maybeSingle(),
     supabase
@@ -223,7 +501,7 @@ export async function getDashboardData(userId: string): Promise<DashboardData> {
       .select("id,type,subject,title,xp_earned,created_at")
       .eq("user_id", userId)
       .order("created_at", { ascending: false })
-      .limit(50),
+      .limit(250),
     supabase
       .from("study_tasks")
       .select("id,title,description,subject,due_date,due_time,duration_min,completed,priority")
@@ -240,6 +518,11 @@ export async function getDashboardData(userId: string): Promise<DashboardData> {
       .eq("user_id", userId)
       .gte("stat_date", weekStartIso)
       .order("stat_date", { ascending: true }),
+    supabase
+      .from("ai_sessions")
+      .select("xp_earned,created_at")
+      .eq("user_id", userId)
+      .order("created_at", { ascending: false }),
     supabase
       .from("ai_sessions")
       .select("id", { count: "exact", head: true })
@@ -264,27 +547,170 @@ export async function getDashboardData(userId: string): Promise<DashboardData> {
       .order("created_at", { ascending: false })
       .limit(8),
     supabase.from("user_badges").select("id", { count: "exact", head: true }).eq("user_id", userId),
+    supabase
+      .from("homework_sessions")
+      .select("session_id,subject,question,created_at")
+      .eq("user_id", userId)
+      .order("created_at", { ascending: false })
+      .limit(100),
+    supabase
+      .from("math_problems")
+      .select("session_id,problem_text,topic,created_at")
+      .eq("user_id", userId)
+      .order("created_at", { ascending: false })
+      .limit(100),
+    supabase
+      .from("writing_sessions")
+      .select("session_id,title,document_type,created_at")
+      .eq("user_id", userId)
+      .order("created_at", { ascending: false })
+      .limit(100),
+    supabase
+      .from("study_plans")
+      .select("session_id,title,goal,created_at")
+      .eq("user_id", userId)
+      .order("created_at", { ascending: false })
+      .limit(100),
+    supabase
+      .from("oral_sessions")
+      .select("session_id,topic,language,created_at")
+      .eq("user_id", userId)
+      .order("created_at", { ascending: false })
+      .limit(100),
   ]);
 
-  const firstError =
-    profileResult.error ??
-    sessionsResult.error ??
-    tasksResult.error ??
-    statsResult.error ??
-    monthCountResult.error ??
-    deckCountResult.error ??
-    cardsDueCountResult.error ??
-    leaderboardResult.error ??
-    recentDecksResult.error ??
-    badgeCountResult.error;
+  const queryWarnings = [
+    ["profiles", profileResult.error],
+    ["ai_sessions", sessionsResult.error],
+    ["study_tasks", tasksResult.error],
+    ["daily_stats", statsResult.error],
+    ["xp_summary", xpSummaryResult.error],
+    ["month_session_count", monthCountResult.error],
+    ["flashcard_decks_count", deckCountResult.error],
+    ["cards_due_today", cardsDueCountResult.error],
+    ["weekly_leaderboard", leaderboardResult.error],
+    ["recent_decks", recentDecksResult.error],
+    ["user_badges", badgeCountResult.error],
+    ["homework_sessions", homeworkHistoryResult.error],
+    ["math_problems", mathHistoryResult.error],
+    ["writing_sessions", writingHistoryResult.error],
+    ["study_plans", studyPlanHistoryResult.error],
+    ["oral_sessions", oralHistoryResult.error],
+  ].filter(([, error]) => error);
 
-  if (firstError) throw firstError;
+  queryWarnings.forEach(([name, error]) => {
+    console.warn(`Dashboard query failed: ${name}`, error);
+  });
+
+  if (sessionsResult.error) {
+    throw sessionsResult.error;
+  }
+
+  if (cardsDueCountResult.error) {
+    console.warn("cards_due_today unavailable", cardsDueCountResult.error.message);
+  }
+  if (leaderboardResult.error) {
+    console.warn("weekly_leaderboard unavailable", leaderboardResult.error.message);
+  }
+
+  const rawSessions = (sessionsResult.data ?? []) as RecentSession[];
+  const sessionIds = rawSessions.map((session) => session.id);
+  const writingMessageRows = sessionIds.length
+    ? await supabase
+        .from("messages")
+        .select("session_id,content,metadata,created_at")
+        .in("session_id", sessionIds)
+        .eq("role", "user")
+        .order("created_at", { ascending: false })
+        .limit(150)
+    : { data: [], error: null };
+
+  if (writingMessageRows.error) {
+    console.warn("writing message history unavailable", writingMessageRows.error.message);
+  }
+
+  const rawSessionById = new Map(rawSessions.map((session) => [session.id, session]));
+  const writingMessageHistory = (writingMessageRows.data ?? [])
+    .filter((row) => {
+      const metadata = row.metadata as Record<string, unknown> | null;
+      const parentSession = rawSessionById.get(row.session_id);
+      return Boolean(metadata?.document_type || parentSession?.type === "writing_assistant");
+    })
+    .map((row) => {
+      const parentSession = rawSessionById.get(row.session_id);
+      return {
+        id: row.session_id,
+        type: "writing_assistant",
+        subject: "english" as SubjectArea,
+        title: row.content,
+        xp_earned: parentSession?.xp_earned ?? 15,
+        created_at: row.created_at,
+      };
+    });
+
+  const toolHistory: RecentSession[] = [
+    ...(homeworkHistoryResult.data ?? []).map((row) => ({
+      id: row.session_id,
+      type: "homework_helper",
+      subject: row.subject,
+      title: row.question,
+      xp_earned: 15,
+      created_at: row.created_at,
+    })),
+    ...(mathHistoryResult.data ?? []).map((row) => ({
+      id: row.session_id,
+      type: "math_solver",
+      subject: "math" as SubjectArea,
+      title: row.problem_text,
+      xp_earned: 15,
+      created_at: row.created_at,
+    })),
+    ...(writingHistoryResult.data ?? []).map((row) => ({
+      id: row.session_id,
+      type: "writing_assistant",
+      subject: "english" as SubjectArea,
+      title: row.title || row.document_type,
+      xp_earned: 15,
+      created_at: row.created_at,
+    })),
+    ...writingMessageHistory,
+    ...(studyPlanHistoryResult.data ?? []).map((row) => ({
+      id: row.session_id,
+      type: "study_planner",
+      subject: null,
+      title: row.title || row.goal || "Study plan",
+      xp_earned: 10,
+      created_at: row.created_at,
+    })),
+    ...(oralHistoryResult.data ?? []).map((row) => ({
+      id: row.session_id,
+      type: "oral_practice",
+      subject: "language" as SubjectArea,
+      title: row.topic || row.language,
+      xp_earned: 25,
+      created_at: row.created_at,
+    })),
+  ] as RecentSession[];
+
+  const recentSessions = [
+    ...toolHistory,
+    ...rawSessions.filter(
+      (session) => !toolHistory.some((toolSession) => session.id === toolSession.id),
+    ),
+  ].sort((left, right) => Date.parse(right.created_at) - Date.parse(left.created_at));
+  const xpRows = (xpSummaryResult.data ?? []) as Array<{
+    xp_earned: number | null;
+    created_at: string;
+  }>;
+  const sessionXpTotal = xpRows.reduce((sum, row) => sum + (row.xp_earned ?? 0), 0);
 
   return {
     profile: profileResult.data as Profile | null,
-    recentSessions: (sessionsResult.data ?? []) as RecentSession[],
+    recentSessions,
     todayTasks: (tasksResult.data ?? []) as StudyTask[],
     weekStats: (statsResult.data ?? []) as DailyStat[],
+    sessionXpTotal,
+    sessionStreakDays: calculateSessionStreak(xpRows.map((row) => row.created_at)),
     monthSessionCount: monthCountResult.count ?? 0,
     deckCount: deckCountResult.count ?? 0,
     badgeCount: badgeCountResult.count ?? 0,
@@ -346,6 +772,39 @@ export async function createStudyTask(input: CreateStudyTaskInput): Promise<Stud
   return data as StudyTask;
 }
 
+export async function saveQuizAttemptForSession(input: SaveQuizAttemptInput) {
+  if (!supabase) throw new Error("Supabase is not configured.");
+
+  const { data: quiz, error: quizError } = await supabase
+    .from("quizzes")
+    .select("id")
+    .eq("session_id", input.sessionId)
+    .eq("user_id", input.userId)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (quizError) throw quizError;
+  if (!quiz?.id) throw new Error("Could not find the saved quiz for this session.");
+
+  const { data, error } = await supabase
+    .from("quiz_attempts")
+    .insert({
+      quiz_id: quiz.id,
+      user_id: input.userId,
+      answers: input.answers,
+      score: input.score,
+      max_score: input.maxScore,
+      time_taken_sec: input.timeTakenSec,
+      completed_at: new Date().toISOString(),
+    })
+    .select("id")
+    .single();
+
+  if (error) throw error;
+  return data as { id: string };
+}
+
 export async function updateStudyTaskCompletion(taskId: string, completed: boolean) {
   if (!supabase) throw new Error("Supabase is not configured.");
 
@@ -368,8 +827,33 @@ export async function updateProfile(
 
   const { error } = await supabase
     .from("profiles")
-    .update({ ...values, updated_at: new Date().toISOString() })
-    .eq("id", userId);
+    .upsert(
+      {
+        id: userId,
+        ...values,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "id" },
+    )
+    .select("id")
+    .single();
 
   if (error) throw error;
+}
+
+function calculateSessionStreak(createdAtValues: string[]) {
+  const activeDays = new Set(createdAtValues.map((value) => value.slice(0, 10)));
+  if (!activeDays.size) return 0;
+
+  const cursor = new Date();
+  let streak = 0;
+
+  while (true) {
+    const day = cursor.toISOString().slice(0, 10);
+    if (!activeDays.has(day)) break;
+    streak += 1;
+    cursor.setDate(cursor.getDate() - 1);
+  }
+
+  return streak;
 }

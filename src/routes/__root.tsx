@@ -8,6 +8,7 @@ import {
   Scripts,
 } from "@tanstack/react-router";
 
+import { APP_NAME } from "@/components/brand";
 import appCss from "../styles.css?url";
 
 function NotFoundComponent() {
@@ -72,14 +73,21 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Lumen — AI Tutor for the Next Generation of Learners" },
-      { name: "description", content: "Lumen is the AI study companion built for ambitious students. Homework help, smart quizzes, writing feedback, flashcards and study plans — all in one place." },
-      { name: "author", content: "Lumen" },
-      { property: "og:title", content: "Lumen — AI Tutor for Ambitious Students" },
-      { property: "og:description", content: "Personalized AI tutoring across every subject. Built for students, loved by parents." },
+      { title: `${APP_NAME} - AI Tutor for the Next Generation of Learners` },
+      {
+        name: "description",
+        content: `${APP_NAME} is the AI study companion built for ambitious students. Homework help, smart quizzes, writing feedback, flashcards and study plans - all in one place.`,
+      },
+      { name: "author", content: APP_NAME },
+      { property: "og:title", content: `${APP_NAME} - AI Tutor for Ambitious Students` },
+      {
+        property: "og:description",
+        content:
+          "Personalized AI tutoring across every subject. Built for students, loved by parents.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
-      { name: "twitter:site", content: "@lumen" },
+      { name: "twitter:site", content: "@lumora" },
     ],
     links: [
       {
@@ -88,7 +96,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
-      { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&display=swap" },
+      {
+        rel: "stylesheet",
+        href: "https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&display=swap",
+      },
     ],
   }),
   shellComponent: RootShell,
