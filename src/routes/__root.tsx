@@ -9,6 +9,7 @@ import {
 } from "@tanstack/react-router";
 
 import { APP_NAME, BRAND_TAGLINE } from "@/components/brand";
+import faviconUrl from "@/assets/qip-study-icon.svg?url";
 import appCss from "../styles.css?url";
 
 function NotFoundComponent() {
@@ -94,6 +95,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         rel: "stylesheet",
         href: appCss,
       },
+      { rel: "icon", type: "image/svg+xml", href: faviconUrl },
+      { rel: "shortcut icon", href: faviconUrl },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       {
