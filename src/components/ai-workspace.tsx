@@ -102,6 +102,40 @@ type ViewId =
   | "leaderboard"
   | "settings";
 
+const viewSlugs: Record<ViewId, string> = {
+  dashboard: "dashboard",
+  homework_helper: "homework-helper",
+  quiz_generator: "quiz-generator",
+  writing_assistant: "writing-assistant",
+  math_solver: "math-solver",
+  flashcard_generator: "flashcards",
+  study_planner: "study-planner",
+  oral_practice: "oral-coach",
+  science_explainer: "science-explainer",
+  analytics: "analytics",
+  saved_history: "saved-history",
+  parent_dashboard: "parent-dashboard",
+  admin_dashboard: "admin-dashboard",
+  university_tools: "university-tools",
+  subscriptions: "plans",
+  leaderboard: "leaderboard",
+  settings: "settings",
+};
+
+const viewBySlug = new Map<string, ViewId>(
+  Object.entries(viewSlugs).map(([view, slug]) => [slug, view as ViewId]),
+);
+
+function viewPath(view: ViewId) {
+  return view === "dashboard" ? "/dashboard" : `/dashboard/${viewSlugs[view]}`;
+}
+
+function viewFromSlug(slug?: string): ViewId | null {
+  if (!slug || slug === "dashboard") return "dashboard";
+  const normalized = slug.replace(/_/g, "-").toLowerCase();
+  return viewBySlug.get(normalized) ?? viewBySlug.get(normalized.replace(/s$/, "")) ?? null;
+}
+
 type QuizOption = {
   label: string;
   text: string;
@@ -147,6 +181,19 @@ type GeneratedStudyPlan = {
   >;
   tips?: string[];
   milestones?: string[];
+};
+
+type GeneratedMathStep = {
+  step?: number;
+  description?: string;
+  expression?: string;
+};
+
+type GeneratedMathSolution = {
+  topic?: string;
+  steps?: GeneratedMathStep[];
+  final_answer?: string;
+  explanation?: string;
 };
 
 type WritingScoreBlock = {
@@ -544,7 +591,7 @@ const pricingFeatureRows: Array<{
   },
 ];
 
-export function AIWorkspace() {
+export function AIWorkspace(props: { initialView?: ViewId } = {}) {
   const [session, setSession] = useState<Session | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [authMode, setAuthMode] = useState<"sign-in" | "sign-up">("sign-in");
@@ -553,7 +600,7 @@ export function AIWorkspace() {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [activeView, setActiveView] = useState<ViewId>("dashboard");
+  const [activeView, setActiveView] = useState<ViewId>(props.initialView ?? "dashboard");
   const [subject, setSubject] = useState<SubjectArea>("math");
   const [prompt, setPrompt] = useState("");
   const [submittedPrompt, setSubmittedPrompt] = useState("");
@@ -568,7 +615,8 @@ export function AIWorkspace() {
   const [isBusy, setIsBusy] = useState(false);
   const [isDashboardLoading, setIsDashboardLoading] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
-  const roleDefaultAppliedRef = useRef(false);
+  const roleDefaultAppliedRef = useRef(Boolean(props.initialView));
+  const hasInitialView = Boolean(props.initialView);
 
   const studentName = dashboard?.profile?.full_name || session?.user.email || "Student";
   const isParent = dashboard?.profile?.role === "parent";
@@ -650,10 +698,33 @@ export function AIWorkspace() {
   const visibleNavItems = useMemo(() => {
     if (dashboard?.profile?.role === "admin") return navItems;
     if (dashboard?.profile?.role !== "parent") {
-      return navItems.filter((item) => item.id !== "admin_dashboard");
+      return navItems.filter((item) => !["admin_dashboard", "parent_dashboard"].includes(item.id));
     }
     return navItems.filter((item) => ["parent_dashboard", "settings"].includes(item.id));
   }, [dashboard?.profile?.role]);
+
+  const selectView = useCallback((nextView: ViewId, options?: { replace?: boolean }) => {
+    setActiveView(nextView);
+    if (typeof window === "undefined") return;
+    const nextPath = viewPath(nextView);
+    if (window.location.pathname === nextPath) return;
+    if (options?.replace) {
+      window.history.replaceState({}, "", nextPath);
+    } else {
+      window.history.pushState({}, "", nextPath);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handlePopState = () => {
+      const slug = window.location.pathname.replace(/^\/dashboard\/?/, "").split("/")[0];
+      const nextView = viewFromSlug(slug);
+      if (nextView) setActiveView(nextView);
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
 
   useEffect(() => {
     if (!supabase) {
@@ -701,26 +772,27 @@ export function AIWorkspace() {
       setDashboard(null);
       setLinkedStudents([]);
       setDashboardError("");
-      roleDefaultAppliedRef.current = false;
+      roleDefaultAppliedRef.current = hasInitialView;
       return;
     }
 
     void loadDashboard(session.user.id);
-  }, [loadDashboard, session]);
+  }, [hasInitialView, loadDashboard, session]);
 
   useEffect(() => {
+    if (hasInitialView) return;
     const role = dashboard?.profile?.role;
     if (!role || roleDefaultAppliedRef.current) return;
     roleDefaultAppliedRef.current = true;
-    setActiveView(role === "parent" ? "parent_dashboard" : "dashboard");
-  }, [dashboard?.profile?.role]);
+    selectView(role === "parent" ? "parent_dashboard" : "dashboard", { replace: true });
+  }, [dashboard?.profile?.role, hasInitialView, selectView]);
 
   useEffect(() => {
     if (dashboard?.profile?.role !== "parent") return;
     if (!["parent_dashboard", "settings"].includes(activeView)) {
-      setActiveView("parent_dashboard");
+      selectView("parent_dashboard", { replace: true });
     }
-  }, [activeView, dashboard?.profile?.role]);
+  }, [activeView, dashboard?.profile?.role, selectView]);
 
   function resetActiveConversation(nextPrompt = "") {
     setSessionId(undefined);
@@ -892,7 +964,7 @@ export function AIWorkspace() {
     try {
       const messages = await getSessionMessages(selectedSession.id);
       const selectedMessages = selectHistoryMessages(messages, selectedSession);
-      setActiveView(viewForSessionType(selectedSession.type));
+      selectView(viewForSessionType(selectedSession.type));
       setSessionId(selectedSession.id);
       setActiveMessages(selectedMessages);
       const lastUserMessage = [...selectedMessages]
@@ -1020,7 +1092,7 @@ export function AIWorkspace() {
                 disabled={item.disabled}
                 onClick={() => {
                   if (item.disabled) return;
-                  setActiveView(item.id);
+                  selectView(item.id);
                   setIsMobileSidebarOpen(false);
                   resetActiveConversation(isToolView(item.id) ? defaultPrompt(item.id) : "");
                 }}
@@ -1117,7 +1189,7 @@ export function AIWorkspace() {
                 studentName={studentName}
                 totalXp={totalXp}
                 weekTotals={weekTotals}
-                onSelectView={setActiveView}
+                onSelectView={selectView}
               />
             )}
             {activeView === "homework_helper" && (
@@ -1256,7 +1328,7 @@ export function AIWorkspace() {
                   )
                 }
                 onMakeFlashcards={() => {
-                  setActiveView("flashcard_generator");
+                  selectView("flashcard_generator");
                   resetActiveConversation(`Generate flashcards about: ${prompt}`);
                 }}
                 onNewSession={() => {
@@ -1266,7 +1338,7 @@ export function AIWorkspace() {
                 onOpenHistory={openSessionHistory}
                 onPromptChange={setPrompt}
                 onQuizMe={() => {
-                  setActiveView("quiz_generator");
+                  selectView("quiz_generator");
                   resetActiveConversation(`Generate a quiz about: ${prompt}`);
                 }}
               />
@@ -1278,7 +1350,7 @@ export function AIWorkspace() {
               <SavedHistoryView
                 dashboard={visibleDashboard}
                 onOpenHistory={openSessionHistory}
-                onSelectView={setActiveView}
+                onSelectView={selectView}
               />
             )}
             {activeView === "parent_dashboard" && (
@@ -1327,8 +1399,8 @@ export function AIWorkspace() {
   );
 }
 
-export function DashboardPage() {
-  return <AIWorkspace />;
+export function DashboardPage(props: { initialViewSlug?: string }) {
+  return <AIWorkspace initialView={viewFromSlug(props.initialViewSlug) ?? "dashboard"} />;
 }
 
 function DashboardOverview(props: {
@@ -2264,20 +2336,28 @@ function MathView(props: {
   onPromptChange: (value: string) => void;
 }) {
   const history = toolHistory(props.dashboard, "math_solver");
+  const solution = useMemo(() => parseMathResponse(props.response), [props.response]);
+  const topics = ["Algebra", "Geometry", "Calculus", "Statistics"];
 
   return (
     <ToolShell
       sidebar={
         <>
           <PanelTitle title="Topic filter" />
-          {["Algebra", "Geometry", "Calculus", "Statistics"].map((item) => (
-            <button
-              key={item}
-              className="mb-2 w-full rounded-lg border border-border/60 px-3 py-2 text-left text-sm"
-            >
-              {item}
-            </button>
-          ))}
+          <div className="grid gap-2">
+            {topics.map((item) => (
+              <button
+                key={item}
+                type="button"
+                onClick={() =>
+                  props.onPromptChange(props.prompt.trim() ? props.prompt : `${item} problem: `)
+                }
+                className="w-full cursor-pointer rounded-lg border border-border/60 bg-card/70 px-3 py-2 text-left text-sm font-medium transition hover:border-primary/40 hover:bg-primary/10 hover:text-primary"
+              >
+                {item}
+              </button>
+            ))}
+          </div>
           <PanelTitle className="mt-6" title="Recent" />
           <HistoryList
             sessions={history}
@@ -2295,13 +2375,20 @@ function MathView(props: {
             onChange={(event) => props.onPromptChange(event.target.value)}
           />
           <Button onClick={props.onAsk} disabled={props.isBusy || !props.prompt.trim()}>
-            Solve ↗
+            {props.isBusy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+            Solve
           </Button>
         </div>
-        {props.response ? (
+        {props.isBusy && !props.response ? (
+          <div className="rounded-lg border border-border/60 bg-background/50 p-5">
+            <ThinkingBubble />
+          </div>
+        ) : solution ? (
+          <MathSolutionResult solution={solution} />
+        ) : props.response ? (
           <div className="rounded-lg border border-border/60 bg-background/50 p-5">
             <h3 className="mb-4 text-xl font-semibold">Step-by-step solution</h3>
-            <FormattedAIResponse text={props.response} />
+            <FormattedAIResponse text={formatMathNotation(props.response)} />
           </div>
         ) : (
           <EmptyState
@@ -2312,6 +2399,72 @@ function MathView(props: {
         {props.status && <p className="mt-4 text-sm text-muted-foreground">{props.status}</p>}
       </Section>
     </ToolShell>
+  );
+}
+
+function MathSolutionResult(props: { solution: GeneratedMathSolution }) {
+  const steps = props.solution.steps ?? [];
+
+  return (
+    <div className="rounded-lg border border-border/60 bg-background/50 p-5">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <h3 className="text-xl font-semibold">Step-by-step solution</h3>
+        {props.solution.topic ? (
+          <Badge variant="secondary" className="capitalize">
+            {props.solution.topic.replace(/_/g, " ")}
+          </Badge>
+        ) : null}
+      </div>
+
+      {steps.length ? (
+        <div className="space-y-3">
+          {steps.map((step, index) => (
+            <div
+              key={`${step.step ?? index}-${step.description ?? step.expression ?? "math-step"}`}
+              className="rounded-lg border border-border/60 bg-card/80 p-4"
+            >
+              <div className="mb-2 flex items-center gap-2">
+                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary">
+                  {step.step ?? index + 1}
+                </span>
+                <span className="font-semibold">Step {step.step ?? index + 1}</span>
+              </div>
+              {step.description ? (
+                <p className="text-sm leading-relaxed text-muted-foreground">
+                  <InlineMarkdown text={formatMathNotation(step.description)} />
+                </p>
+              ) : null}
+              {step.expression ? (
+                <div className="mt-3 overflow-x-auto rounded-lg border border-primary/15 bg-primary/10 px-3 py-2 font-mono text-sm font-semibold text-primary">
+                  {formatMathNotation(step.expression)}
+                </div>
+              ) : null}
+            </div>
+          ))}
+        </div>
+      ) : null}
+
+      {props.solution.final_answer ? (
+        <div className="mt-4 rounded-lg border border-emerald-500/25 bg-emerald-500/10 p-4">
+          <div className="mb-1 flex items-center gap-2 font-semibold text-emerald-700 dark:text-emerald-300">
+            <Check className="h-4 w-4" />
+            Final answer
+          </div>
+          <div className="text-sm text-foreground">
+            <InlineMarkdown text={formatMathNotation(props.solution.final_answer)} />
+          </div>
+        </div>
+      ) : null}
+
+      {props.solution.explanation ? (
+        <div className="mt-4 rounded-lg border border-border/60 bg-card/60 p-4">
+          <h4 className="mb-2 font-semibold">Explanation</h4>
+          <p className="text-sm leading-relaxed text-muted-foreground">
+            <InlineMarkdown text={formatMathNotation(props.solution.explanation)} />
+          </p>
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -4956,6 +5109,9 @@ function StatCard(props: { label: string; value: string | number; note: string }
 function LeaderboardPanel(props: { rows: DashboardData["leaderboard"]; currentUserId?: string }) {
   return (
     <Section title="Weekly leaderboard">
+      <p className="mb-4 text-sm text-muted-foreground">
+        Rankings use XP earned this week. Your sidebar/profile XP is lifetime total XP.
+      </p>
       {props.rows.length ? (
         <div className="space-y-3">
           {props.rows.map((row, index) => {
@@ -4974,7 +5130,7 @@ function LeaderboardPanel(props: { rows: DashboardData["leaderboard"]; currentUs
                   </div>
                   <div className="text-sm text-muted-foreground">{row.streak_days}-day streak</div>
                 </div>
-                <Badge variant="outline">{row.xp_this_week} XP</Badge>
+                <Badge variant="outline">{row.xp_this_week} XP this week</Badge>
               </div>
             );
           })}
@@ -5560,6 +5716,36 @@ function parseStudyPlanResponse(response: string): GeneratedStudyPlan | null {
   if (!parsed) return null;
   if (!parsed.weekly_schedule && !parsed.tips?.length && !parsed.milestones?.length) return null;
   return parsed;
+}
+
+function parseMathResponse(response: string): GeneratedMathSolution | null {
+  const parsed = parseJsonObject<GeneratedMathSolution>(response);
+  if (!parsed) return null;
+  if (!parsed.steps?.length && !parsed.final_answer && !parsed.explanation) return null;
+  return parsed;
+}
+
+function formatMathNotation(value: string) {
+  return value
+    .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, "($1)/($2)")
+    .replace(/\\sqrt\{([^{}]+)\}/g, "√($1)")
+    .replace(/\\(?:Rightarrow|Longrightarrow|rightarrow|to)\b/g, " so ")
+    .replace(/\\(?:quad|qquad|,|;|:|!)/g, " ")
+    .replace(/\\(?:left|right)\b/g, "")
+    .replace(/\\times\b/g, "×")
+    .replace(/\\div\b/g, "÷")
+    .replace(/\\cdot\b/g, "·")
+    .replace(/\\pm\b/g, "±")
+    .replace(/\\leq\b/g, "≤")
+    .replace(/\\geq\b/g, "≥")
+    .replace(/\\neq\b/g, "≠")
+    .replace(/\\approx\b/g, "≈")
+    .replace(/\^2\b/g, "²")
+    .replace(/\^3\b/g, "³")
+    .replace(/\s+,/g, ",")
+    .replace(/,\s+so\b/g, ", so")
+    .replace(/\s{2,}/g, " ")
+    .trim();
 }
 
 function parseOralResponse(response: string): OralAnalysis | null {
