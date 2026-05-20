@@ -73,6 +73,7 @@ export type RecentSession = {
   type: string;
   subject: SubjectArea | null;
   academic_level?: AcademicLevel | null;
+  metadata?: Record<string, unknown> | null;
   title: string | null;
   xp_earned: number;
   created_at: string;
@@ -199,13 +200,17 @@ const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undef
 
 export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey);
 
+const supabaseGlobal = globalThis as typeof globalThis & {
+  __qipStudySupabase?: ReturnType<typeof createClient>;
+};
+
 export const supabase = isSupabaseConfigured
-  ? createClient(supabaseUrl!, supabaseAnonKey!, {
+  ? (supabaseGlobal.__qipStudySupabase ??= createClient(supabaseUrl!, supabaseAnonKey!, {
       auth: {
         persistSession: true,
         autoRefreshToken: true,
       },
-    })
+    }))
   : null;
 
 export async function callAI(input: AiRequest): Promise<AiResponse> {
@@ -711,13 +716,18 @@ export async function getDashboardData(userId: string): Promise<DashboardData> {
       return Boolean(metadata?.document_type || parentSession?.type === "writing_assistant");
     })
     .map((row) => {
+      const metadata = row.metadata as Record<string, unknown> | null;
       const parentSession = rawSessionById.get(row.session_id);
       return {
         id: row.session_id,
-        type: "writing_assistant",
+        type: metadata?.university_tool ? "university_tools" : "writing_assistant",
         subject: "english" as SubjectArea,
         academic_level: parentSession?.academic_level ?? null,
-        title: row.content,
+        metadata,
+        title:
+          metadata?.university_tool && metadata.title
+            ? String(metadata.title)
+            : cleanHistoryTitle(row.content),
         xp_earned: parentSession?.xp_earned ?? 15,
         created_at: row.created_at,
       };
@@ -972,6 +982,12 @@ export async function awardEligibleBadges(userId: string): Promise<number> {
 
   if (error) throw error;
   return Number(data ?? 0);
+}
+
+function cleanHistoryTitle(value: string | null | undefined) {
+  const text = (value ?? "").replace(/\s+/g, " ").trim();
+  if (text.length <= 96) return text;
+  return `${text.slice(0, 93)}...`;
 }
 
 export async function saveQuizAttemptForSession(input: SaveQuizAttemptInput) {

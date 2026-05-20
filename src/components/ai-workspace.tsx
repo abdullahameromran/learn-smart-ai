@@ -460,6 +460,15 @@ export function AIWorkspace() {
     }
   }, [activeView, dashboard?.profile?.role]);
 
+  function resetActiveConversation(nextPrompt = "") {
+    setSessionId(undefined);
+    setResponse("");
+    setActiveMessages([]);
+    setSubmittedPrompt("");
+    setPrompt(nextPrompt);
+    setStatus("");
+  }
+
   async function handleAuth() {
     setStatus("");
     setIsBusy(true);
@@ -716,10 +725,7 @@ export function AIWorkspace() {
                 type="button"
                 onClick={() => {
                   setActiveView(item.id);
-                  setResponse("");
-                  setSessionId(undefined);
-                  setStatus("");
-                  if (isToolView(item.id)) setPrompt(defaultPrompt(item.id));
+                  resetActiveConversation(isToolView(item.id) ? defaultPrompt(item.id) : "");
                 }}
                 className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm transition ${
                   activeView === item.id
@@ -826,6 +832,10 @@ export function AIWorkspace() {
                 submittedPrompt={submittedPrompt}
                 subject={subject}
                 onAsk={() => handleAsk("homework_helper")}
+                onNewSession={() => {
+                  resetActiveConversation("");
+                  setStatus("Ready for a new homework chat.");
+                }}
                 onOpenHistory={openSessionHistory}
                 onPromptChange={setPrompt}
                 onSubjectChange={setSubject}
@@ -842,6 +852,10 @@ export function AIWorkspace() {
                 onGenerate={(nextPrompt, metadata, sourceFileId) =>
                   handleAsk("quiz_generator", nextPrompt, metadata, sourceFileId)
                 }
+                onNewSession={() => {
+                  resetActiveConversation("");
+                  setStatus("Ready for a new quiz.");
+                }}
                 onOpenHistory={openSessionHistory}
               />
             )}
@@ -853,6 +867,10 @@ export function AIWorkspace() {
                 response={response}
                 status={status}
                 onAsk={(metadata) => handleAsk("writing_assistant", undefined, metadata)}
+                onNewSession={() => {
+                  resetActiveConversation("");
+                  setStatus("Ready for a new writing session.");
+                }}
                 onOpenHistory={openSessionHistory}
                 onPromptChange={setPrompt}
               />
@@ -865,6 +883,11 @@ export function AIWorkspace() {
                 response={response}
                 status={status}
                 onAsk={() => handleAsk("math_solver")}
+                onNewSession={() => {
+                  resetActiveConversation("");
+                  setStatus("Ready for a new math problem.");
+                }}
+                onOpenHistory={openSessionHistory}
                 onPromptChange={setPrompt}
               />
             )}
@@ -878,6 +901,10 @@ export function AIWorkspace() {
                 onGenerate={(nextPrompt, metadata, sourceFileId) =>
                   handleAsk("flashcard_generator", nextPrompt, metadata, sourceFileId)
                 }
+                onNewSession={() => {
+                  resetActiveConversation("");
+                  setStatus("Ready for a new flashcard deck.");
+                }}
                 onOpenHistory={openSessionHistory}
                 onPromptChange={setPrompt}
               />
@@ -891,6 +918,10 @@ export function AIWorkspace() {
                 userId={session.user.id}
                 onChanged={() => loadDashboard()}
                 onGenerate={(nextPrompt) => handleAsk("study_planner", nextPrompt)}
+                onNewSession={() => {
+                  resetActiveConversation("");
+                  setStatus("Ready for a new study plan.");
+                }}
                 onOpenHistory={openSessionHistory}
                 onPromptChange={setPrompt}
               />
@@ -902,6 +933,10 @@ export function AIWorkspace() {
                 response={response}
                 userId={session.user.id}
                 onOpenHistory={openSessionHistory}
+                onNewSession={() => {
+                  resetActiveConversation("");
+                  setStatus("Ready for a new oral practice session.");
+                }}
                 onSubmit={(nextPrompt, metadata, sourceFileId) =>
                   handleAsk("oral_practice", nextPrompt, metadata, sourceFileId)
                 }
@@ -923,19 +958,17 @@ export function AIWorkspace() {
                 }
                 onMakeFlashcards={() => {
                   setActiveView("flashcard_generator");
-                  setResponse("");
-                  setSessionId(undefined);
-                  setStatus("");
-                  setPrompt(`Generate flashcards about: ${prompt}`);
+                  resetActiveConversation(`Generate flashcards about: ${prompt}`);
+                }}
+                onNewSession={() => {
+                  resetActiveConversation("");
+                  setStatus("Ready for a new science question.");
                 }}
                 onOpenHistory={openSessionHistory}
                 onPromptChange={setPrompt}
                 onQuizMe={() => {
                   setActiveView("quiz_generator");
-                  setResponse("");
-                  setSessionId(undefined);
-                  setStatus("");
-                  setPrompt(`Generate a quiz about: ${prompt}`);
+                  resetActiveConversation(`Generate a quiz about: ${prompt}`);
                 }}
               />
             )}
@@ -957,6 +990,7 @@ export function AIWorkspace() {
             )}
             {activeView === "university_tools" && (
               <UniversityToolsView
+                dashboard={visibleDashboard}
                 isBusy={isBusy}
                 prompt={prompt}
                 response={response}
@@ -964,6 +998,11 @@ export function AIWorkspace() {
                 onAsk={(nextPrompt, metadata) =>
                   handleAsk("writing_assistant", nextPrompt, metadata)
                 }
+                onNewSession={() => {
+                  resetActiveConversation("");
+                  setStatus("Ready for a new university request.");
+                }}
+                onOpenHistory={openSessionHistory}
                 onPromptChange={setPrompt}
               />
             )}
@@ -1207,6 +1246,7 @@ function HomeworkView(props: {
   submittedPrompt: string;
   subject: SubjectArea;
   onAsk: () => void;
+  onNewSession: () => void;
   onOpenHistory: (session: RecentSession) => void;
   onPromptChange: (value: string) => void;
   onSubjectChange: (value: SubjectArea) => void;
@@ -1249,7 +1289,13 @@ function HomeworkView(props: {
     >
       <div className="flex h-full min-h-0 flex-col rounded-lg border border-border/60 bg-card">
         <div className="shrink-0 border-b border-border/60 p-5">
-          <h2 className="font-display text-3xl font-semibold">Homework helper</h2>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <h2 className="font-display text-3xl font-semibold">Homework helper</h2>
+            <Button variant="outline" onClick={props.onNewSession}>
+              <Plus className="mr-2 h-4 w-4" />
+              New chat
+            </Button>
+          </div>
           <div className="mt-3 flex gap-2">
             {subjectButtons.map((item) => (
               <Badge
@@ -1339,6 +1385,7 @@ function QuizView(props: {
   status: string;
   userId: string;
   onGenerate: (prompt: string, metadata?: Record<string, unknown>, sourceFileId?: string) => void;
+  onNewSession: () => void;
   onOpenHistory: (session: RecentSession) => void;
 }) {
   const [topic, setTopic] = useState("");
@@ -1390,6 +1437,20 @@ function QuizView(props: {
     } catch (error) {
       setFileStatus(error instanceof Error ? error.message : "Could not process file.");
     }
+  }
+
+  function startNewQuiz() {
+    setTopic("");
+    setSourceFile(null);
+    setFileText("");
+    setFileStatus("");
+    setCurrentQuestion(0);
+    setAnswers({});
+    setIsFinished(false);
+    setAttemptSaved(false);
+    setAttemptStatus("");
+    setSecondsLeft((Number(timeLimit) || 10) * 60);
+    props.onNewSession();
   }
 
   function generateQuiz() {
@@ -1503,6 +1564,7 @@ Return only valid JSON with title and questions. Each question must include ques
     >
       <div className="grid gap-6 xl:grid-cols-[1fr_320px]">
         <Section title="Quiz generator">
+          <NewChatButton className="mb-4" label="New quiz" onClick={startNewQuiz} />
           {quiz && activeQuestion ? (
             isFinished ? (
               <QuizResults
@@ -1736,6 +1798,7 @@ function WritingView(props: {
   response: string;
   status: string;
   onAsk: (metadata: Record<string, unknown>) => void;
+  onNewSession: () => void;
   onOpenHistory: (session: RecentSession) => void;
   onPromptChange: (value: string) => void;
 }) {
@@ -1777,6 +1840,7 @@ function WritingView(props: {
     >
       <div className="grid h-full min-h-0 gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(360px,0.95fr)]">
         <Section title="Your draft">
+          <NewChatButton className="mb-4" label="New writing" onClick={props.onNewSession} />
           <div className="mb-4 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
             <Badge variant="outline">{documentType}</Badge>
             <span>{countWords(props.prompt)} words</span>
@@ -1895,6 +1959,8 @@ function MathView(props: {
   response: string;
   status: string;
   onAsk: () => void;
+  onNewSession: () => void;
+  onOpenHistory: (session: RecentSession) => void;
   onPromptChange: (value: string) => void;
 }) {
   const history = toolHistory(props.dashboard, "math_solver");
@@ -1913,11 +1979,16 @@ function MathView(props: {
             </button>
           ))}
           <PanelTitle className="mt-6" title="Recent" />
-          <HistoryList sessions={history} empty="No math problems yet." />
+          <HistoryList
+            sessions={history}
+            empty="No math problems yet."
+            onSelect={props.onOpenHistory}
+          />
         </>
       }
     >
       <Section title="Math solver">
+        <NewChatButton className="mb-4" label="New problem" onClick={props.onNewSession} />
         <div className="mb-5 flex gap-2">
           <Input
             value={props.prompt}
@@ -1951,6 +2022,7 @@ function FlashcardView(props: {
   response: string;
   userId: string;
   onGenerate: (prompt?: string, metadata?: Record<string, unknown>, sourceFileId?: string) => void;
+  onNewSession: () => void;
   onOpenHistory: (session: RecentSession) => void;
   onPromptChange: (value: string) => void;
 }) {
@@ -1990,6 +2062,15 @@ function FlashcardView(props: {
     } catch (error) {
       setFileStatus(error instanceof Error ? error.message : "Could not process file.");
     }
+  }
+
+  function startNewDeck() {
+    setActiveIndex(0);
+    setRevealed(false);
+    setSourceFile(null);
+    setFileText("");
+    setFileStatus("");
+    props.onNewSession();
   }
 
   function generateDeck() {
@@ -2051,6 +2132,7 @@ function FlashcardView(props: {
     >
       <div className="grid h-full min-h-0 gap-6 xl:grid-cols-[minmax(0,0.9fr)_minmax(420px,1fr)]">
         <Section title="Generate new deck">
+          <NewChatButton className="mb-4" label="New deck" onClick={startNewDeck} />
           <Label>Topic</Label>
           <Textarea
             className="mt-2 min-h-32"
@@ -2185,6 +2267,7 @@ function PlannerView(props: {
   userId: string;
   onChanged: () => Promise<void> | void;
   onGenerate: (prompt: string) => void;
+  onNewSession: () => void;
   onOpenHistory: (session: RecentSession) => void;
   onPromptChange: (value: string) => void;
 }) {
@@ -2250,6 +2333,12 @@ Return only valid JSON with plan_title, goal, weekly_schedule, tips, and milesto
     );
   }
 
+  function startNewPlan() {
+    setWeeklyHours("8");
+    setPlannerStatus("");
+    props.onNewSession();
+  }
+
   return (
     <ToolShell
       fixedHeight
@@ -2279,6 +2368,7 @@ Return only valid JSON with plan_title, goal, weekly_schedule, tips, and milesto
       <div className="grid h-full min-h-0 gap-6 xl:grid-cols-[minmax(360px,0.8fr)_minmax(0,1fr)]">
         <div className="space-y-6">
           <Section title="Build a plan">
+            <NewChatButton className="mb-4" label="New plan" onClick={startNewPlan} />
             <Label>What are you preparing for?</Label>
             <Textarea
               className="mt-2 min-h-28"
@@ -2464,6 +2554,7 @@ function OralCoachView(props: {
   response: string;
   userId: string;
   onOpenHistory: (session: RecentSession) => void;
+  onNewSession: () => void;
   onSubmit: (prompt: string, metadata: Record<string, unknown>, sourceFileId?: string) => void;
 }) {
   const [language, setLanguage] = useState("French");
@@ -2546,6 +2637,19 @@ function OralCoachView(props: {
     setIsRecording(false);
   }
 
+  function startNewOralSession() {
+    if (isRecording) stopRecording();
+    if (audioUrl) URL.revokeObjectURL(audioUrl);
+    setOralPrompt("");
+    setTranscript("");
+    setSeconds(0);
+    setAudioUrl("");
+    setAudioBlob(null);
+    setUploadedAudio(null);
+    setRecordingStatus("");
+    props.onNewSession();
+  }
+
   async function submitForFeedback() {
     try {
       let audioFile = uploadedAudio;
@@ -2616,6 +2720,7 @@ Transcript: ${transcript || oralPrompt}`,
     >
       <div className="grid h-full min-h-0 gap-6 xl:grid-cols-[minmax(360px,0.85fr)_minmax(0,1fr)]">
         <Section title="Oral practice coach">
+          <NewChatButton className="mb-4" label="New practice" onClick={startNewOralSession} />
           <div className="mb-4 flex flex-wrap gap-2">
             {["French", "English", "Arabic"].map((item) => (
               <Badge
@@ -2782,6 +2887,7 @@ function ScienceView(props: {
   onAsk: () => void;
   onGoDeeper: () => void;
   onMakeFlashcards: () => void;
+  onNewSession: () => void;
   onOpenHistory: (session: RecentSession) => void;
   onPromptChange: (value: string) => void;
   onQuizMe: () => void;
@@ -2822,6 +2928,7 @@ function ScienceView(props: {
       }
     >
       <Section title="Science explainer">
+        <NewChatButton className="mb-4" label="New question" onClick={props.onNewSession} />
         <div className="mb-5 flex gap-2">
           <Input
             value={props.prompt}
@@ -3336,11 +3443,14 @@ function ParentDashboardView(props: {
 }
 
 function UniversityToolsView(props: {
+  dashboard: DashboardData | null;
   isBusy: boolean;
   prompt: string;
   response: string;
   status: string;
   onAsk: (prompt: string, metadata: Record<string, unknown>) => void;
+  onNewSession: () => void;
+  onOpenHistory: (session: RecentSession) => void;
   onPromptChange: (value: string) => void;
 }) {
   const tools = [
@@ -3375,50 +3485,102 @@ function UniversityToolsView(props: {
       "Explain CS, engineering, data, and technical concepts.",
     ],
   ];
+  const [selectedToolKey, setSelectedToolKey] = useState(tools[0][1]);
+  const selectedTool = tools.find((tool) => tool[1] === selectedToolKey) ?? tools[0];
+  const history = (props.dashboard?.recentSessions ?? []).filter(
+    (session) =>
+      session.type === "university_tools" ||
+      (session.type === "writing_assistant" && session.metadata?.university_tool === true),
+  );
 
   function submit(tool: (typeof tools)[number]) {
     props.onAsk(
-      `${tool[0]}:\n${props.prompt.trim()}\n\nProvide university-level academic support with clear structure.`,
+      `${tool[0]}:\n${props.prompt.trim()}\n\nProvide university-level academic support in clear markdown sections. Do not return JSON.`,
       {
         document_type: tool[1],
         title: tool[0],
         academic_level: "college_university",
+        university_tool: true,
+        output_format: "markdown",
       },
     );
   }
 
   return (
-    <div className="grid gap-6 xl:grid-cols-[360px_1fr]">
-      <Section title="University tools">
-        <Textarea
-          value={props.prompt}
-          onChange={(event) => props.onPromptChange(event.target.value)}
-          placeholder="Paste research notes, essay draft, citation list, exam topics, or presentation brief..."
-          className="min-h-40"
-        />
-        <div className="mt-4 grid gap-2">
-          {tools.map((tool) => (
-            <Button
-              key={tool[1]}
-              variant="outline"
-              disabled={props.isBusy || !props.prompt.trim()}
-              onClick={() => submit(tool)}
-              className="justify-start"
-            >
-              <FileText className="mr-2 h-4 w-4" />
-              {tool[0]}
-            </Button>
-          ))}
-        </div>
-        {props.status && <p className="mt-4 text-sm text-muted-foreground">{props.status}</p>}
-      </Section>
+    <div className="grid gap-6 xl:grid-cols-[420px_1fr]">
+      <div className="space-y-6">
+        <Section title="University tools">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <NewChatButton label="New request" onClick={props.onNewSession} />
+            <Badge variant="outline">College / University</Badge>
+          </div>
+          <Label>Academic material</Label>
+          <Textarea
+            value={props.prompt}
+            onChange={(event) => props.onPromptChange(event.target.value)}
+            placeholder="Paste your topic, requirements, research notes, citation needs, exam topics, or presentation brief..."
+            className="mt-2 min-h-56"
+          />
+          <div className="mt-5">
+            <Label>Choose support type</Label>
+          </div>
+          <div className="mt-3 grid gap-2">
+            {tools.map((tool) => (
+              <button
+                key={tool[1]}
+                type="button"
+                onClick={() => setSelectedToolKey(tool[1])}
+                className={`cursor-pointer rounded-lg border p-3 text-left transition hover:border-primary/50 hover:bg-primary/5 ${
+                  selectedToolKey === tool[1] ? "border-primary bg-primary/10" : "border-border/60"
+                }`}
+              >
+                <div className="flex items-center gap-2 font-medium">
+                  <FileText className="h-4 w-4 text-primary" />
+                  {tool[0]}
+                </div>
+                <p className="mt-1 text-sm leading-6 text-muted-foreground">{tool[2]}</p>
+              </button>
+            ))}
+          </div>
+          <Button
+            className="mt-5 w-full"
+            disabled={props.isBusy || !props.prompt.trim()}
+            onClick={() => submit(selectedTool)}
+          >
+            {props.isBusy ? (
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            ) : (
+              <Sparkles className="mr-2 h-4 w-4" />
+            )}
+            Generate {selectedTool[0].toLowerCase()}
+          </Button>
+          {props.status && <p className="mt-4 text-sm text-muted-foreground">{props.status}</p>}
+        </Section>
+        <Section title="University history">
+          <HistoryList
+            sessions={history}
+            empty="No university outputs yet."
+            onSelect={props.onOpenHistory}
+          />
+        </Section>
+      </div>
       <Section title="Academic output">
-        {props.response ? (
+        {props.isBusy ? (
+          <div className="flex min-h-[360px] items-center justify-center rounded-lg border border-border/60 bg-background/40 p-6">
+            <div className="text-center">
+              <Loader2 className="mx-auto h-8 w-8 animate-spin text-primary" />
+              <div className="mt-4 font-medium">Generating academic output</div>
+              <p className="mt-2 text-sm text-muted-foreground">
+                QIP Study AI is preparing the {selectedTool[0].toLowerCase()}.
+              </p>
+            </div>
+          </div>
+        ) : props.response ? (
           <FormattedAIResponse text={props.response} />
         ) : (
           <EmptyState
             title="No university output yet"
-            body="Choose a university tool after adding your material."
+            body="Paste your academic material, choose a support type, then generate."
           />
         )}
       </Section>
@@ -3990,7 +4152,7 @@ function Avatar(props: { initials: string; size?: "sm" | "md" }) {
 function HistoryRow(props: { title: string; meta: string }) {
   return (
     <div className="mb-2 rounded-lg border border-border/60 bg-background/40 p-3">
-      <div className="text-sm font-medium">{props.title}</div>
+      <div className="line-clamp-2 text-sm font-medium">{props.title}</div>
       <div className="mt-1 text-xs text-muted-foreground">{props.meta}</div>
     </div>
   );
@@ -4015,7 +4177,7 @@ function HistoryList(props: {
           className="block w-full cursor-pointer rounded-lg text-left transition hover:-translate-y-0.5 hover:bg-primary/5"
         >
           <HistoryRow
-            title={session.title || formatToolName(session.type)}
+            title={shortHistoryTitle(session)}
             meta={`${session.subject ? formatToolName(session.subject) : formatToolName(session.type)} - ${new Date(session.created_at).toLocaleDateString()} - +${session.xp_earned} XP`}
           />
         </button>
@@ -4153,6 +4315,15 @@ function DeckRow(props: { title: string; count: string; note: string }) {
       </div>
       <div className="text-xl font-semibold">{props.count}</div>
     </div>
+  );
+}
+
+function NewChatButton(props: { className?: string; label?: string; onClick: () => void }) {
+  return (
+    <Button variant="outline" className={props.className} onClick={props.onClick}>
+      <Plus className="mr-2 h-4 w-4" />
+      {props.label ?? "New chat"}
+    </Button>
   );
 }
 
@@ -4441,6 +4612,17 @@ function trimForPrompt(value: string, maxLength = 14000) {
 function toolHistory(dashboard: DashboardData | null, type: AiSessionType) {
   const acceptedTypes = new Set([type, dbTypeForTool(type)]);
   return (dashboard?.recentSessions ?? []).filter((session) => acceptedTypes.has(session.type));
+}
+
+function shortHistoryTitle(session: RecentSession) {
+  const title = session.title || formatToolName(session.type);
+  const cleaned = title
+    .replace(/^([^:\n]{1,80}):\s*/, "$1")
+    .replace(/\s*Provide university-level academic support.*$/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (cleaned.length <= 96) return cleaned;
+  return `${cleaned.slice(0, 93)}...`;
 }
 
 function dbTypeForTool(type: AiSessionType) {

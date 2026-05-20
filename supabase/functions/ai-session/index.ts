@@ -215,7 +215,7 @@ async function runModel(
 }
 
 async function runAnthropic(system: string, messages: Array<{ role: string; content: string }>) {
-  const model = Deno.env.get("ANTHROPIC_MODEL") ?? "claude-sonnet-4-20250514";
+  const model ="claude-sonnet-4-6";
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: {
@@ -279,7 +279,10 @@ async function runOpenAI(system: string, messages: Array<{ role: string; content
 }
 
 function buildSystemPrompt(type: string, metadata: Record<string, unknown>) {
-  const base = SYSTEM_PROMPTS[type] ?? SYSTEM_PROMPTS.homework_helper;
+  const isUniversityTool = type === "writing_assistant" && metadata.university_tool === true;
+  const base = isUniversityTool
+    ? `You are a university academic support coach for QIP Study. Help with research papers, citations, presentations, study material summaries, exam preparation, and technical subjects. Return polished markdown with headings, bullets, examples, and concrete next steps. Do not return JSON unless the user explicitly asks for JSON.`
+    : (SYSTEM_PROMPTS[type] ?? SYSTEM_PROMPTS.homework_helper);
   const academicLevel = String(
     metadata.academic_level_label ?? metadata.academic_level ?? "High School",
   );
