@@ -165,6 +165,34 @@ export type LinkedStudentSummary = {
   upcomingTasks: StudyTask[];
 };
 
+export type EnterpriseRequest = {
+  id: string;
+  user_id: string | null;
+  contact_name: string;
+  contact_email: string;
+  phone: string | null;
+  organization_name: string;
+  organization_type: string | null;
+  role_title: string | null;
+  student_count: number | null;
+  message: string;
+  status: "new" | "contacted" | "qualified" | "closed" | string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type CreateEnterpriseRequestInput = {
+  userId: string;
+  contactName: string;
+  contactEmail: string;
+  phone?: string | null;
+  organizationName: string;
+  organizationType?: string | null;
+  roleTitle?: string | null;
+  studentCount?: number | null;
+  message: string;
+};
+
 export type UploadLearningFileInput = {
   userId: string;
   file: File | Blob;
@@ -193,6 +221,19 @@ export type SaveQuizAttemptInput = {
   score: number;
   maxScore: number;
   timeTakenSec: number;
+};
+
+export type BillingInterval = "monthly" | "annual";
+
+export type CheckoutSessionInput = {
+  plan: Exclude<SubscriptionPlan, "free" | "enterprise">;
+  interval: BillingInterval;
+};
+
+export type CheckoutSessionResponse = {
+  url: string;
+  session_id: string;
+  customer_id: string;
 };
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
@@ -240,6 +281,23 @@ export async function callAI(input: AiRequest): Promise<AiResponse> {
     throw new Error("The AI function returned an empty response.");
   }
 
+  return data;
+}
+
+export async function createCheckoutSession(
+  input: CheckoutSessionInput,
+): Promise<CheckoutSessionResponse> {
+  if (!supabase) throw new Error("Supabase is not configured.");
+
+  const { data, error } = await supabase.functions.invoke<CheckoutSessionResponse>(
+    "create-checkout-session",
+    {
+      body: input,
+    },
+  );
+
+  if (error) throw new Error(error.message);
+  if (!data?.url) throw new Error("Stripe checkout did not return a redirect URL.");
   return data;
 }
 
@@ -894,6 +952,58 @@ export async function uploadLearningFile(input: UploadLearningFileInput): Promis
 
   if (error) throw error;
   return data as LearningFile;
+}
+
+export async function createEnterpriseRequest(
+  input: CreateEnterpriseRequestInput,
+): Promise<EnterpriseRequest> {
+  if (!supabase) throw new Error("Supabase is not configured.");
+
+  const { data, error } = await supabase
+    .from("enterprise_requests")
+    .insert({
+      user_id: input.userId,
+      contact_name: input.contactName,
+      contact_email: input.contactEmail,
+      phone: input.phone,
+      organization_name: input.organizationName,
+      organization_type: input.organizationType,
+      role_title: input.roleTitle,
+      student_count: input.studentCount,
+      message: input.message,
+    })
+    .select("*")
+    .single();
+
+  if (error) throw error;
+  return data as EnterpriseRequest;
+}
+
+export async function getEnterpriseRequests(): Promise<EnterpriseRequest[]> {
+  if (!supabase) throw new Error("Supabase is not configured.");
+
+  const { data, error } = await supabase
+    .from("enterprise_requests")
+    .select("*")
+    .order("created_at", { ascending: false })
+    .limit(200);
+
+  if (error) throw error;
+  return (data ?? []) as EnterpriseRequest[];
+}
+
+export async function updateEnterpriseRequestStatus(id: string, status: string) {
+  if (!supabase) throw new Error("Supabase is not configured.");
+
+  const { data, error } = await supabase
+    .from("enterprise_requests")
+    .update({ status, updated_at: new Date().toISOString() })
+    .eq("id", id)
+    .select("*")
+    .single();
+
+  if (error) throw error;
+  return data as EnterpriseRequest;
 }
 
 export async function linkStudentToParent(studentEmail: string): Promise<Profile> {

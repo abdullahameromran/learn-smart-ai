@@ -46,8 +46,11 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { Textarea } from "@/components/ui/textarea";
 import {
   callAI,
+  createCheckoutSession,
+  createEnterpriseRequest,
   createStudyTask,
   getDashboardData,
+  getEnterpriseRequests,
   getLinkedStudentSummaries,
   getSessionMessages,
   isSupabaseConfigured,
@@ -60,12 +63,15 @@ import {
   signUpWithEmail,
   supabase,
   updatePassword,
+  updateEnterpriseRequestStatus,
   updateProfile,
   updateStudyTaskCompletion,
   uploadLearningFile,
   type AcademicLevel,
   type AiSessionType,
+  type BillingInterval,
   type DashboardData,
+  type EnterpriseRequest,
   type LearningFile,
   type LinkedStudentSummary,
   type RecentSession,
@@ -88,6 +94,7 @@ type ViewId =
   | "analytics"
   | "saved_history"
   | "parent_dashboard"
+  | "admin_dashboard"
   | "university_tools"
   | "subscriptions"
   | "leaderboard"
@@ -195,6 +202,7 @@ const navItems: Array<{
   { id: "analytics", label: "Analytics", icon: BarChart3 },
   { id: "saved_history", label: "Saved history", icon: History },
   { id: "parent_dashboard", label: "Parent dashboard", icon: Users },
+  { id: "admin_dashboard", label: "Admin dashboard", icon: User },
   { id: "university_tools", label: "University tools", icon: FileText },
   { id: "subscriptions", label: "Plans", icon: CreditCard },
   { id: "leaderboard", label: "Leaderboard", icon: Trophy },
@@ -245,44 +253,285 @@ const academicLevels: Array<{ value: AcademicLevel; label: string; note: string 
 const subscriptionPlans: Array<{
   id: SubscriptionPlan;
   name: string;
-  price: string;
+  monthlyPrice: string;
+  annualPrice: string;
+  annualSavings: string;
+  accounts: string;
+  bestFor: string;
   description: string;
   features: string[];
 }> = [
   {
     id: "free",
     name: "Free",
-    price: "$0",
+    monthlyPrice: "$0",
+    annualPrice: "-",
+    annualSavings: "",
+    accounts: "1",
+    bestFor: "Trying the platform",
     description: "Limited daily usage for trying the core tools.",
-    features: ["Homework help", "Basic history", "Starter XP"],
+    features: ["Limited core AI tools", "Basic dashboard", "Multi-device access"],
   },
   {
     id: "pro_student",
     name: "Pro Student",
-    price: "$9.99/mo",
+    monthlyPrice: "$9.99/month",
+    annualPrice: "$79/year",
+    annualSavings: "Save $40.88/year",
+    accounts: "1",
+    bestFor: "Individual students",
     description: "Core AI learning tools for independent learners.",
-    features: ["Higher AI usage", "Quiz and flashcard tools", "Study planner"],
+    features: ["Unlimited core tools", "Full saved history", "Study streaks"],
   },
   {
     id: "premium_ai_coach",
     name: "Premium AI Coach",
-    price: "$19.99/mo",
+    monthlyPrice: "$19.99/month",
+    annualPrice: "$149/year",
+    annualSavings: "Save $90.88/year",
+    accounts: "1",
+    bestFor: "Serious learners and exam prep",
     description: "Advanced coaching, analytics, and academic support.",
-    features: ["Deeper analytics", "University tools", "Priority AI coaching"],
+    features: ["Advanced analytics", "Priority AI responses", "Advanced oral feedback"],
   },
   {
     id: "family",
     name: "Family Plan",
-    price: "$29.99/mo",
+    monthlyPrice: "$29.99/month",
+    annualPrice: "$249/year",
+    annualSavings: "Save $110.88/year",
+    accounts: "Up to 5 students",
+    bestFor: "Families with multiple children",
     description: "Up to 5 student accounts with parent visibility.",
-    features: ["Parent dashboard", "Student progress reports", "Family activity"],
+    features: ["Full parent dashboard", "Family analytics", "Weekly progress reports"],
   },
   {
     id: "enterprise",
     name: "Enterprise",
-    price: "Custom",
+    monthlyPrice: "Custom",
+    annualPrice: "Custom",
+    annualSavings: "Custom discount",
+    accounts: "School / institution",
+    bestFor: "Schools and universities",
     description: "School, university, academy, and tutoring center licensing.",
     features: ["Teacher dashboards", "Classrooms", "Institution analytics"],
+  },
+];
+
+type StudentBillingPlan = Exclude<SubscriptionPlan, "enterprise">;
+
+const studentPlanIds: StudentBillingPlan[] = ["free", "pro_student", "premium_ai_coach", "family"];
+
+const pricingFeatureRows: Array<{
+  feature: string;
+  values: Record<StudentBillingPlan, string>;
+}> = [
+  {
+    feature: "Monthly price",
+    values: {
+      free: "$0",
+      pro_student: "$9.99/month",
+      premium_ai_coach: "$19.99/month",
+      family: "$29.99/month",
+    },
+  },
+  {
+    feature: "Annual price",
+    values: {
+      free: "-",
+      pro_student: "$79/year",
+      premium_ai_coach: "$149/year",
+      family: "$249/year",
+    },
+  },
+  {
+    feature: "Number of accounts",
+    values: {
+      free: "1",
+      pro_student: "1",
+      premium_ai_coach: "1",
+      family: "Up to 5 students",
+    },
+  },
+  {
+    feature: "Homework Helper",
+    values: {
+      free: "Limited daily usage",
+      pro_student: "Unlimited",
+      premium_ai_coach: "Unlimited",
+      family: "Unlimited",
+    },
+  },
+  {
+    feature: "Quiz Generator",
+    values: {
+      free: "Limited",
+      pro_student: "Unlimited",
+      premium_ai_coach: "Unlimited",
+      family: "Unlimited",
+    },
+  },
+  {
+    feature: "Writing Assistant",
+    values: {
+      free: "Limited",
+      pro_student: "Unlimited",
+      premium_ai_coach: "Unlimited",
+      family: "Unlimited",
+    },
+  },
+  {
+    feature: "Math Solver",
+    values: {
+      free: "Limited",
+      pro_student: "Unlimited",
+      premium_ai_coach: "Unlimited",
+      family: "Unlimited",
+    },
+  },
+  {
+    feature: "Flashcard Generator",
+    values: {
+      free: "Limited",
+      pro_student: "Unlimited",
+      premium_ai_coach: "Unlimited",
+      family: "Unlimited",
+    },
+  },
+  {
+    feature: "Science Explainer",
+    values: {
+      free: "Basic",
+      pro_student: "Full access",
+      premium_ai_coach: "Advanced AI explanations",
+      family: "Advanced AI explanations",
+    },
+  },
+  {
+    feature: "Study Planner",
+    values: {
+      free: "Basic",
+      pro_student: "Full access",
+      premium_ai_coach: "Smart AI planning",
+      family: "Smart AI planning",
+    },
+  },
+  {
+    feature: "Saved History",
+    values: {
+      free: "Limited",
+      pro_student: "Full history",
+      premium_ai_coach: "Full history",
+      family: "Full family history",
+    },
+  },
+  {
+    feature: "Student Dashboard",
+    values: {
+      free: "Basic",
+      pro_student: "Full dashboard",
+      premium_ai_coach: "Advanced dashboard",
+      family: "Family dashboard",
+    },
+  },
+  {
+    feature: "Oral Practice Coach",
+    values: {
+      free: "-",
+      pro_student: "Basic version",
+      premium_ai_coach: "Advanced AI feedback",
+      family: "Advanced AI feedback",
+    },
+  },
+  {
+    feature: "Explain Simply Mode",
+    values: {
+      free: "Limited",
+      pro_student: "Full access",
+      premium_ai_coach: "Full access",
+      family: "Full access",
+    },
+  },
+  {
+    feature: "Upload Notes -> Quiz/Flashcards",
+    values: {
+      free: "Limited",
+      pro_student: "Full access",
+      premium_ai_coach: "Full access",
+      family: "Full access",
+    },
+  },
+  {
+    feature: "Gamification & Rewards",
+    values: {
+      free: "-",
+      pro_student: "Basic",
+      premium_ai_coach: "Advanced",
+      family: "Advanced",
+    },
+  },
+  {
+    feature: "AI Performance Analytics",
+    values: {
+      free: "-",
+      pro_student: "Basic insights",
+      premium_ai_coach: "Advanced analytics",
+      family: "Family analytics",
+    },
+  },
+  {
+    feature: "Parent Dashboard",
+    values: {
+      free: "-",
+      pro_student: "-",
+      premium_ai_coach: "Limited",
+      family: "Full parent dashboard",
+    },
+  },
+  {
+    feature: "Weekly Progress Reports",
+    values: {
+      free: "-",
+      pro_student: "-",
+      premium_ai_coach: "Yes",
+      family: "Yes",
+    },
+  },
+  {
+    feature: "Study Streaks & Achievements",
+    values: {
+      free: "-",
+      pro_student: "Yes",
+      premium_ai_coach: "Yes",
+      family: "Yes",
+    },
+  },
+  {
+    feature: "Priority AI Responses",
+    values: {
+      free: "-",
+      pro_student: "-",
+      premium_ai_coach: "Yes",
+      family: "Yes",
+    },
+  },
+  {
+    feature: "Multi-device Access",
+    values: {
+      free: "Yes",
+      pro_student: "Yes",
+      premium_ai_coach: "Yes",
+      family: "Yes",
+    },
+  },
+  {
+    feature: "Best for",
+    values: {
+      free: "Trying the platform",
+      pro_student: "Individual students",
+      premium_ai_coach: "Serious learners & exam prep",
+      family: "Families with multiple children",
+    },
   },
 ];
 
@@ -389,7 +638,10 @@ export function AIWorkspace() {
   }, [dashboard, localRecentSessions]);
 
   const visibleNavItems = useMemo(() => {
-    if (dashboard?.profile?.role !== "parent") return navItems;
+    if (dashboard?.profile?.role === "admin") return navItems;
+    if (dashboard?.profile?.role !== "parent") {
+      return navItems.filter((item) => item.id !== "admin_dashboard");
+    }
     return navItems.filter((item) => ["parent_dashboard", "settings"].includes(item.id));
   }, [dashboard?.profile?.role]);
 
@@ -988,6 +1240,7 @@ export function AIWorkspace() {
                 onLinked={() => loadDashboard()}
               />
             )}
+            {activeView === "admin_dashboard" && <AdminDashboardView />}
             {activeView === "university_tools" && (
               <UniversityToolsView
                 dashboard={visibleDashboard}
@@ -3589,45 +3842,452 @@ function UniversityToolsView(props: {
 }
 
 function SubscriptionsView(props: { currentPlan: SubscriptionPlan }) {
+  const [billingStatus, setBillingStatus] = useState("");
+  const [billingInterval, setBillingInterval] = useState<BillingInterval>("monthly");
+  const [checkoutPlan, setCheckoutPlan] = useState<SubscriptionPlan | null>(null);
+  const [showEnterpriseForm, setShowEnterpriseForm] = useState(false);
+  const studentPlans = subscriptionPlans.filter((plan) =>
+    studentPlanIds.includes(plan.id as StudentBillingPlan),
+  );
+
+  async function handleUpgrade(plan: SubscriptionPlan) {
+    if (plan === "free") {
+      setBillingStatus("You are already on the free plan.");
+      return;
+    }
+
+    if (plan === "enterprise") {
+      setShowEnterpriseForm(true);
+      setBillingStatus("");
+      return;
+    }
+
+    setCheckoutPlan(plan);
+    setBillingStatus(`Creating Stripe checkout for ${formatSubscriptionPlan(plan)}...`);
+    try {
+      const checkout = await createCheckoutSession({
+        plan,
+        interval: billingInterval,
+      });
+      window.location.href = checkout.url;
+    } catch (error) {
+      setBillingStatus(
+        error instanceof Error ? error.message : "Could not create Stripe checkout session.",
+      );
+    } finally {
+      setCheckoutPlan(null);
+    }
+  }
+
   return (
     <div className="space-y-6">
       <Section title="Subscription plans">
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
-          {subscriptionPlans.map((plan) => (
-            <div
-              key={plan.id}
-              className={`rounded-lg border p-4 ${
-                props.currentPlan === plan.id
-                  ? "border-primary bg-primary/10"
-                  : "border-border/60 bg-background/40"
-              }`}
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <div className="font-semibold">{plan.name}</div>
-                  <div className="mt-1 text-2xl font-semibold">{plan.price}</div>
-                </div>
-                {props.currentPlan === plan.id && <Badge>Current</Badge>}
-              </div>
-              <p className="mt-3 text-sm text-muted-foreground">{plan.description}</p>
-              <div className="mt-4 space-y-2">
-                {plan.features.map((feature) => (
-                  <div key={feature} className="flex gap-2 text-sm">
-                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-                    <span>{feature}</span>
-                  </div>
-                ))}
-              </div>
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-sm text-muted-foreground">
+              Choose the QIP Study plan that fits the learner. Upgrade buttons are ready for Stripe
+              checkout wiring.
+            </p>
+          </div>
+          <div className="grid min-w-[420px] grid-cols-[auto_minmax(180px,1fr)_auto] items-center gap-2">
+            <div className="rounded-lg border border-border/60 p-1">
+              {(["monthly", "annual"] as BillingInterval[]).map((interval) => (
+                <button
+                  key={interval}
+                  type="button"
+                  onClick={() => setBillingInterval(interval)}
+                  className={`rounded-md px-3 py-1.5 text-sm capitalize transition ${
+                    billingInterval === interval
+                      ? "bg-primary text-primary-foreground"
+                      : "text-muted-foreground hover:bg-secondary hover:text-foreground"
+                  }`}
+                >
+                  {interval}
+                </button>
+              ))}
             </div>
-          ))}
+            <div className="min-h-6">
+              <Badge
+                className={`bg-primary/15 text-primary hover:bg-primary/15 ${
+                  billingInterval === "annual" ? "opacity-100" : "opacity-0"
+                }`}
+              >
+                Annual saves up to $110.88/year
+              </Badge>
+            </div>
+            <Badge variant="outline">Current: {formatSubscriptionPlan(props.currentPlan)}</Badge>
+          </div>
+        </div>
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+          {studentPlans.map((plan) => {
+            const isCurrent = props.currentPlan === plan.id;
+            return (
+              <div
+                key={plan.id}
+                className={`flex min-h-full flex-col rounded-lg border p-4 ${
+                  isCurrent ? "border-primary bg-primary/10" : "border-border/60 bg-background/40"
+                }`}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className="font-semibold">{plan.name}</div>
+                    <div className="mt-1 text-2xl font-semibold">
+                      {billingInterval === "annual" ? plan.annualPrice : plan.monthlyPrice}
+                    </div>
+                    <div className="mt-1 text-sm text-muted-foreground">
+                      {billingInterval === "annual"
+                        ? `Monthly: ${plan.monthlyPrice}`
+                        : `Annual: ${plan.annualPrice}`}
+                    </div>
+                    {billingInterval === "annual" && plan.annualSavings && (
+                      <Badge
+                        variant="outline"
+                        className="mt-2 border-primary/40 bg-primary/10 text-primary"
+                      >
+                        {plan.annualSavings}
+                      </Badge>
+                    )}
+                  </div>
+                  {isCurrent && <Badge>Current</Badge>}
+                </div>
+                <p className="mt-3 text-sm text-muted-foreground">{plan.description}</p>
+                <div className="mt-4 grid gap-2 text-sm">
+                  <InfoRow label="Accounts" value={plan.accounts} />
+                  <InfoRow label="Best for" value={plan.bestFor} />
+                </div>
+                <div className="mt-4 space-y-2">
+                  <div className="text-sm font-medium">All plan details</div>
+                  {planFeatureDetails(plan.id as StudentBillingPlan).map((feature) => (
+                    <div key={feature} className="flex gap-2 text-sm">
+                      <Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                      <span>{feature}</span>
+                    </div>
+                  ))}
+                </div>
+                <Button
+                  className="mt-auto w-full"
+                  variant={isCurrent ? "outline" : "default"}
+                  disabled={isCurrent || checkoutPlan === plan.id}
+                  onClick={() => void handleUpgrade(plan.id)}
+                >
+                  {checkoutPlan === plan.id && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                  {isCurrent ? "Current plan" : `Upgrade to ${plan.name}`}
+                </Button>
+              </div>
+            );
+          })}
+        </div>
+        {billingStatus && <p className="mt-4 text-sm text-muted-foreground">{billingStatus}</p>}
+      </Section>
+
+      <Section title="Feature comparison">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[920px] border-collapse text-sm">
+            <thead>
+              <tr className="border-b border-border/60">
+                <th className="sticky left-0 bg-card px-3 py-3 text-left font-semibold">
+                  Features
+                </th>
+                {studentPlans.map((plan) => (
+                  <th key={plan.id} className="px-3 py-3 text-left font-semibold">
+                    <div className="flex items-center gap-2">
+                      {plan.name}
+                      {props.currentPlan === plan.id && <Badge>Current</Badge>}
+                    </div>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {pricingFeatureRows.map((row) => (
+                <tr key={row.feature} className="border-b border-border/40">
+                  <td className="sticky left-0 bg-card px-3 py-3 font-medium">{row.feature}</td>
+                  {studentPlans.map((plan) => (
+                    <td
+                      key={`${row.feature}-${plan.id}`}
+                      className="px-3 py-3 text-muted-foreground"
+                    >
+                      {row.values[plan.id as StudentBillingPlan]}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+              <tr>
+                <td className="sticky left-0 bg-card px-3 py-4 font-medium">Action</td>
+                {studentPlans.map((plan) => {
+                  const isCurrent = props.currentPlan === plan.id;
+                  return (
+                    <td key={`action-${plan.id}`} className="px-3 py-4">
+                      <Button
+                        size="sm"
+                        variant={isCurrent ? "outline" : "default"}
+                        disabled={isCurrent || checkoutPlan === plan.id}
+                        onClick={() => void handleUpgrade(plan.id)}
+                      >
+                        {checkoutPlan === plan.id && (
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        )}
+                        {isCurrent ? "Current plan" : "Upgrade"}
+                      </Button>
+                    </td>
+                  );
+                })}
+              </tr>
+            </tbody>
+          </table>
         </div>
       </Section>
-      <Section title="Billing readiness">
-        <p className="text-sm leading-7 text-muted-foreground">
-          The Version 1 product surface is ready for Stripe checkout and usage limits. The remaining
-          backend work is adding Stripe customers, checkout sessions, webhooks, and daily AI quota
-          enforcement before launch.
-        </p>
+
+      <Section title="Enterprise for schools">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <div className="font-semibold">Enterprise</div>
+            <p className="mt-2 max-w-3xl text-sm leading-7 text-muted-foreground">
+              Custom pricing for schools, universities, academies, tutoring centers, classroom
+              management, teacher dashboards, and institution analytics.
+            </p>
+          </div>
+          <Button variant="outline" onClick={() => void handleUpgrade("enterprise")}>
+            Contact sales
+          </Button>
+        </div>
+      </Section>
+      {showEnterpriseForm && (
+        <EnterpriseRequestModal
+          onClose={() => setShowEnterpriseForm(false)}
+          onSaved={() => {
+            setShowEnterpriseForm(false);
+            setBillingStatus(
+              "Enterprise request saved. Our team can review it in Admin dashboard.",
+            );
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function EnterpriseRequestModal(props: { onClose: () => void; onSaved: () => void }) {
+  const [contactName, setContactName] = useState("");
+  const [contactEmail, setContactEmail] = useState("");
+  const [phone, setPhone] = useState("");
+  const [organizationName, setOrganizationName] = useState("");
+  const [organizationType, setOrganizationType] = useState("School");
+  const [roleTitle, setRoleTitle] = useState("");
+  const [studentCount, setStudentCount] = useState("");
+  const [message, setMessage] = useState("");
+  const [status, setStatus] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
+
+  async function saveRequest() {
+    setStatus("");
+    if (
+      !contactName.trim() ||
+      !contactEmail.trim() ||
+      !organizationName.trim() ||
+      !message.trim()
+    ) {
+      setStatus("Please add contact name, email, organization, and request details.");
+      return;
+    }
+
+    const {
+      data: { user },
+    } = await supabase!.auth.getUser();
+    if (!user) {
+      setStatus("Please sign in before sending an enterprise request.");
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      await createEnterpriseRequest({
+        userId: user.id,
+        contactName: contactName.trim(),
+        contactEmail: contactEmail.trim(),
+        phone: phone.trim() || null,
+        organizationName: organizationName.trim(),
+        organizationType: organizationType.trim() || null,
+        roleTitle: roleTitle.trim() || null,
+        studentCount: studentCount ? Number(studentCount) : null,
+        message: message.trim(),
+      });
+      props.onSaved();
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Could not save enterprise request.");
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 p-4 backdrop-blur">
+      <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-lg border border-border/60 bg-card p-5 shadow-2xl">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h2 className="font-display text-3xl font-semibold">Enterprise request</h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Tell us what your school, university, academy, or tutoring center needs.
+            </p>
+          </div>
+          <Button variant="outline" onClick={props.onClose}>
+            Close
+          </Button>
+        </div>
+
+        <div className="mt-5 grid gap-4 md:grid-cols-2">
+          <Field label="Contact name" value={contactName} onChange={setContactName} />
+          <Field label="Contact email" value={contactEmail} onChange={setContactEmail} />
+          <Field label="Phone" value={phone} onChange={setPhone} />
+          <Field
+            label="Organization name"
+            value={organizationName}
+            onChange={setOrganizationName}
+          />
+          <div className="space-y-2">
+            <Label>Organization type</Label>
+            <select
+              className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+              value={organizationType}
+              onChange={(event) => setOrganizationType(event.target.value)}
+            >
+              {["School", "University", "Tutoring center", "Academy", "District", "Other"].map(
+                (item) => (
+                  <option key={item} value={item}>
+                    {item}
+                  </option>
+                ),
+              )}
+            </select>
+          </div>
+          <Field label="Your role/title" value={roleTitle} onChange={setRoleTitle} />
+          <Field
+            label="Estimated students"
+            type="number"
+            value={studentCount}
+            onChange={setStudentCount}
+          />
+        </div>
+
+        <div className="mt-4 space-y-2">
+          <Label>Needs and details</Label>
+          <Textarea
+            className="min-h-36"
+            value={message}
+            placeholder="Example: number of classes, teacher dashboard needs, parent reports, Google Classroom/Microsoft Teams, custom analytics, onboarding timeline..."
+            onChange={(event) => setMessage(event.target.value)}
+          />
+        </div>
+
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+          {status ? <p className="text-sm text-muted-foreground">{status}</p> : <span />}
+          <Button onClick={() => void saveRequest()} disabled={isSaving}>
+            {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            Save request
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AdminDashboardView() {
+  const [requests, setRequests] = useState<EnterpriseRequest[]>([]);
+  const [status, setStatus] = useState("");
+  const [isLoading, setIsLoading] = useState(false);
+
+  const loadRequests = useCallback(async () => {
+    setIsLoading(true);
+    setStatus("");
+    try {
+      setRequests(await getEnterpriseRequests());
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Could not load enterprise requests.");
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadRequests();
+  }, [loadRequests]);
+
+  async function changeStatus(request: EnterpriseRequest, nextStatus: string) {
+    setStatus("");
+    try {
+      const updated = await updateEnterpriseRequestStatus(request.id, nextStatus);
+      setRequests((current) => current.map((item) => (item.id === updated.id ? updated : item)));
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Could not update request.");
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <Section title="Super admin dashboard">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <Badge variant="outline">{requests.length} enterprise requests</Badge>
+            {status && <p className="mt-3 text-sm text-muted-foreground">{status}</p>}
+          </div>
+          <Button variant="outline" onClick={() => void loadRequests()} disabled={isLoading}>
+            {isLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            Refresh requests
+          </Button>
+        </div>
+      </Section>
+
+      <Section title="Enterprise requests">
+        {requests.length ? (
+          <div className="space-y-3">
+            {requests.map((request) => (
+              <div
+                key={request.id}
+                className="rounded-lg border border-border/60 bg-background/40 p-4"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div className="font-semibold">{request.organization_name}</div>
+                    <div className="mt-1 text-sm text-muted-foreground">
+                      {request.contact_name} - {request.contact_email}
+                      {request.phone ? ` - ${request.phone}` : ""}
+                    </div>
+                  </div>
+                  <Badge>{request.status}</Badge>
+                </div>
+                <div className="mt-3 grid gap-2 md:grid-cols-4">
+                  <InfoRow label="Type" value={request.organization_type ?? "Not set"} />
+                  <InfoRow label="Role" value={request.role_title ?? "Not set"} />
+                  <InfoRow label="Students" value={request.student_count ?? "Not set"} />
+                  <InfoRow
+                    label="Created"
+                    value={new Date(request.created_at).toLocaleDateString()}
+                  />
+                </div>
+                <p className="mt-4 whitespace-pre-wrap text-sm leading-7 text-muted-foreground">
+                  {request.message}
+                </p>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {["new", "contacted", "qualified", "closed"].map((item) => (
+                    <Button
+                      key={item}
+                      size="sm"
+                      variant={request.status === item ? "default" : "outline"}
+                      onClick={() => void changeStatus(request, item)}
+                    >
+                      {item}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <EmptyState
+            title="No enterprise requests"
+            body="Contact-sales form submissions will appear here for admin users."
+          />
+        )}
       </Section>
     </div>
   );
@@ -4492,6 +5152,13 @@ function formatAcademicLevel(level: AcademicLevel) {
 
 function formatSubscriptionPlan(plan: SubscriptionPlan) {
   return subscriptionPlans.find((item) => item.id === plan)?.name ?? "Free";
+}
+
+function planFeatureDetails(planId: StudentBillingPlan) {
+  const skippedRows = new Set(["Monthly price", "Annual price", "Number of accounts", "Best for"]);
+  return pricingFeatureRows
+    .filter((row) => !skippedRows.has(row.feature))
+    .map((row) => `${row.feature}: ${row.values[planId]}`);
 }
 
 function buildRecommendations(
