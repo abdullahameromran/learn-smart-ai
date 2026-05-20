@@ -8,6 +8,7 @@ type AiRequest = {
   session_id?: string;
   subject?: string;
   topic_id?: string;
+  source_file_id?: string;
   metadata?: Record<string, unknown>;
 };
 
@@ -79,7 +80,7 @@ Deno.serve(async (req: Request) => {
     if (authError || !user) return jsonError("Unauthorized", 401);
 
     const body = (await req.json()) as AiRequest;
-    const { type, prompt, session_id, subject, topic_id, metadata = {} } = body;
+    const { type, prompt, session_id, subject, topic_id, source_file_id, metadata = {} } = body;
     if (!type || !prompt) return jsonError("type and prompt are required", 400);
 
     const normalizedType = DB_TYPE_MAP[type] ?? type;
@@ -87,6 +88,8 @@ Deno.serve(async (req: Request) => {
     const startedAt = Date.now();
     if (session_id) {
       await assertSessionOwner(supabase, session_id, user.id);
+    } else {
+      await assertWithinUsageLimit(supabase, user.id);
     }
 
     const history = session_id ? await loadMessageHistory(supabase, session_id) : [];
@@ -105,6 +108,8 @@ Deno.serve(async (req: Request) => {
         type: normalizedType,
         subject,
         topicId: topic_id,
+        sourceFileId: source_file_id,
+        academicLevel: String(metadata.academic_level ?? "") || undefined,
         title: prompt.slice(0, 80),
         xpEarned,
         inputTokens: aiResult.inputTokens,
@@ -122,6 +127,7 @@ Deno.serve(async (req: Request) => {
         p_reason: `${type.replaceAll("_", " ")} session`,
         p_session_id: activeSessionId,
       });
+      await supabase.rpc("award_eligible_badges", { p_user_id: user.id });
       await incrementDailyStats(supabase, user.id);
     }
 
@@ -144,6 +150,7 @@ Deno.serve(async (req: Request) => {
       prompt,
       aiResult.text,
       metadata,
+      source_file_id,
     );
 
     return json({
@@ -166,6 +173,35 @@ function chooseProvider(): Provider {
   if (Deno.env.get("ANTHROPIC_API_KEY")) return "anthropic";
   if (Deno.env.get("OPENAI_API_KEY")) return "openai";
   throw new Error("Set ANTHROPIC_API_KEY or OPENAI_API_KEY for the ai-session function.");
+}
+
+async function assertWithinUsageLimit(supabase: ReturnType<typeof createClient>, userId: string) {
+  const { data: profile, error } = await supabase
+    .from("profiles")
+    .select("subscription_plan,daily_ai_limit")
+    .eq("id", userId)
+    .maybeSingle();
+  if (error) throw error;
+
+  const planLimits: Record<string, number> = {
+    free: Number(profile?.daily_ai_limit ?? 5),
+    pro_student: 80,
+    premium_ai_coach: 200,
+    family: 300,
+    enterprise: 1000,
+  };
+  const plan = String(profile?.subscription_plan ?? "free");
+  const limit = planLimits[plan] ?? 5;
+  const today = new Date().toISOString().slice(0, 10);
+  const { count, error: countError } = await supabase
+    .from("ai_sessions")
+    .select("id", { count: "exact", head: true })
+    .eq("user_id", userId)
+    .gte("created_at", `${today}T00:00:00.000Z`);
+  if (countError) throw countError;
+  if ((count ?? 0) >= limit) {
+    throw new Error(`Daily AI limit reached for your ${plan.replaceAll("_", " ")} plan.`);
+  }
 }
 
 async function runModel(
@@ -299,6 +335,8 @@ async function createSession(
     type: string;
     subject?: string;
     topicId?: string;
+    sourceFileId?: string;
+    academicLevel?: string;
     title: string;
     xpEarned: number;
     inputTokens: number;
@@ -313,6 +351,8 @@ async function createSession(
       type: input.type,
       subject: input.subject,
       topic_id: input.topicId,
+      source_file_id: input.sourceFileId,
+      academic_level: input.academicLevel || null,
       title: input.title,
       xp_earned: input.xpEarned,
       input_tokens: input.inputTokens,
@@ -376,6 +416,7 @@ async function persistToolData(
   prompt: string,
   response: string,
   metadata: Record<string, unknown>,
+  sourceFileId?: string,
 ) {
   try {
     switch (type) {
@@ -436,6 +477,9 @@ async function persistToolData(
           user_id: userId,
           topic: String(metadata.topic ?? prompt.slice(0, 80)),
           language: String(metadata.language ?? "en"),
+          learning_file_id: sourceFileId,
+          audio_storage_path: metadata.audio_storage_path,
+          duration_sec: metadata.duration_sec,
           transcript: String(metadata.transcript ?? prompt),
           feedback: parseJson(response)?.feedback ?? {},
         });

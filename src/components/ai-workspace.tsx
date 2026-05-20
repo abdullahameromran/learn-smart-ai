@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
+import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.mjs?url";
 import {
   BarChart3,
   BookOpen,
@@ -29,6 +30,7 @@ import {
   Star,
   Sun,
   Trophy,
+  Upload,
   User,
   Users,
   Zap,
@@ -46,18 +48,26 @@ import {
   callAI,
   createStudyTask,
   getDashboardData,
+  getLinkedStudentSummaries,
   getSessionMessages,
   isSupabaseConfigured,
+  linkStudentToParent,
+  sendPasswordResetEmail,
   saveQuizAttemptForSession,
   signInWithEmail,
+  signInWithGoogle,
   signOut,
   signUpWithEmail,
   supabase,
+  updatePassword,
   updateProfile,
   updateStudyTaskCompletion,
+  uploadLearningFile,
   type AcademicLevel,
   type AiSessionType,
   type DashboardData,
+  type LearningFile,
+  type LinkedStudentSummary,
   type RecentSession,
   type SessionMessage,
   type StudyTask,
@@ -281,6 +291,7 @@ export function AIWorkspace() {
   const [authReady, setAuthReady] = useState(false);
   const [authMode, setAuthMode] = useState<"sign-in" | "sign-up">("sign-in");
   const [authRole, setAuthRole] = useState<"student" | "parent">("student");
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -294,17 +305,29 @@ export function AIWorkspace() {
   const [status, setStatus] = useState("");
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
   const [dashboardError, setDashboardError] = useState("");
+  const [linkedStudents, setLinkedStudents] = useState<LinkedStudentSummary[]>([]);
   const [localRecentSessions, setLocalRecentSessions] = useState<RecentSession[]>([]);
   const [isBusy, setIsBusy] = useState(false);
   const [isDashboardLoading, setIsDashboardLoading] = useState(false);
+  const roleDefaultAppliedRef = useRef(false);
 
   const studentName = dashboard?.profile?.full_name || session?.user.email || "Student";
+  const isParent = dashboard?.profile?.role === "parent";
   const initials = getInitials(studentName);
   const grade = dashboard?.profile?.grade_level ?? null;
   const academicLevel = dashboard?.profile?.academic_level ?? academicLevelFromGrade(grade);
   const subscriptionPlan = dashboard?.profile?.subscription_plan ?? "free";
   const totalXp = Math.max(dashboard?.profile?.xp_total ?? 0, dashboard?.sessionXpTotal ?? 0);
   const streak = Math.max(dashboard?.profile?.streak_days ?? 0, dashboard?.sessionStreakDays ?? 0);
+  const parentTotals = useMemo(
+    () => ({
+      students: linkedStudents.length,
+      tasksDue: linkedStudents.reduce((sum, student) => sum + student.tasksDue, 0),
+      minutesThisWeek: linkedStudents.reduce((sum, student) => sum + student.minutesThisWeek, 0),
+      sessions: linkedStudents.reduce((sum, student) => sum + student.sessionCount, 0),
+    }),
+    [linkedStudents],
+  );
 
   const weekTotals = useMemo(() => {
     const stats = dashboard?.weekStats ?? [];
@@ -365,6 +388,11 @@ export function AIWorkspace() {
     } satisfies DashboardData;
   }, [dashboard, localRecentSessions]);
 
+  const visibleNavItems = useMemo(() => {
+    if (dashboard?.profile?.role !== "parent") return navItems;
+    return navItems.filter((item) => ["parent_dashboard", "settings"].includes(item.id));
+  }, [dashboard?.profile?.role]);
+
   useEffect(() => {
     if (!supabase) {
       setAuthReady(true);
@@ -375,8 +403,9 @@ export function AIWorkspace() {
       setSession(data.session);
       setAuthReady(true);
     });
-    const { data } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    const { data } = supabase.auth.onAuthStateChange((event, nextSession) => {
       setSession(nextSession);
+      if (event === "PASSWORD_RECOVERY") setIsPasswordRecovery(true);
       setAuthReady(true);
     });
 
@@ -389,7 +418,13 @@ export function AIWorkspace() {
       setIsDashboardLoading(true);
       setDashboardError("");
       try {
-        setDashboard(await getDashboardData(userId));
+        const nextDashboard = await getDashboardData(userId);
+        setDashboard(nextDashboard);
+        if (nextDashboard.profile?.role === "parent") {
+          setLinkedStudents(await getLinkedStudentSummaries(userId));
+        } else {
+          setLinkedStudents([]);
+        }
       } catch (error) {
         setDashboardError(error instanceof Error ? error.message : "Could not load dashboard.");
       } finally {
@@ -402,12 +437,28 @@ export function AIWorkspace() {
   useEffect(() => {
     if (!session) {
       setDashboard(null);
+      setLinkedStudents([]);
       setDashboardError("");
+      roleDefaultAppliedRef.current = false;
       return;
     }
 
     void loadDashboard(session.user.id);
   }, [loadDashboard, session]);
+
+  useEffect(() => {
+    const role = dashboard?.profile?.role;
+    if (!role || roleDefaultAppliedRef.current) return;
+    roleDefaultAppliedRef.current = true;
+    setActiveView(role === "parent" ? "parent_dashboard" : "dashboard");
+  }, [dashboard?.profile?.role]);
+
+  useEffect(() => {
+    if (dashboard?.profile?.role !== "parent") return;
+    if (!["parent_dashboard", "settings"].includes(activeView)) {
+      setActiveView("parent_dashboard");
+    }
+  }, [activeView, dashboard?.profile?.role]);
 
   async function handleAuth() {
     setStatus("");
@@ -431,10 +482,63 @@ export function AIWorkspace() {
     }
   }
 
+  async function handleGoogleSignIn() {
+    setStatus("");
+    setIsBusy(true);
+    try {
+      const result = await signInWithGoogle();
+      if (result.error) throw result.error;
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Google sign-in failed.");
+      setIsBusy(false);
+    }
+  }
+
+  async function handlePasswordReset() {
+    setStatus("");
+    if (!email.trim()) {
+      setStatus("Enter your email address first.");
+      return;
+    }
+
+    setIsBusy(true);
+    try {
+      const result = await sendPasswordResetEmail(email.trim());
+      if (result.error) throw result.error;
+      setStatus("Password reset email sent. Check your inbox.");
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Could not send password reset email.");
+    } finally {
+      setIsBusy(false);
+    }
+  }
+
+  async function handleUpdatePassword() {
+    setStatus("");
+    if (password.length < 6) {
+      setStatus("Enter a new password with at least 6 characters.");
+      return;
+    }
+
+    setIsBusy(true);
+    try {
+      const result = await updatePassword(password);
+      if (result.error) throw result.error;
+      setIsPasswordRecovery(false);
+      setPassword("");
+      setStatus("Password updated.");
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Could not update password.");
+    } finally {
+      setIsBusy(false);
+    }
+  }
+
   async function handleAsk(
     type: AiSessionType = activeView as AiSessionType,
     promptOverride?: string,
     metadataOverride?: Record<string, unknown>,
+    sourceFileId?: string,
   ) {
     setStatus("");
     setIsBusy(true);
@@ -451,6 +555,7 @@ export function AIWorkspace() {
         type,
         subject: requestSubject,
         prompt: activePrompt,
+        source_file_id: sourceFileId,
         session_id: shouldContinueSession(type) ? sessionId : undefined,
         metadata: {
           grade: grade ?? 10,
@@ -547,6 +652,18 @@ export function AIWorkspace() {
     );
   }
 
+  if (isPasswordRecovery) {
+    return (
+      <PasswordRecoveryWorkspace
+        isBusy={isBusy}
+        password={password}
+        status={status}
+        onPasswordChange={setPassword}
+        onUpdatePassword={handleUpdatePassword}
+      />
+    );
+  }
+
   if (!session) {
     return (
       <SignedOutWorkspace
@@ -561,7 +678,9 @@ export function AIWorkspace() {
         onAuthRoleChange={setAuthRole}
         onEmailChange={setEmail}
         onFullNameChange={setFullName}
+        onGoogleSignIn={handleGoogleSignIn}
         onPasswordChange={setPassword}
+        onPasswordReset={handlePasswordReset}
         role={authRole}
       />
     );
@@ -584,14 +703,14 @@ export function AIWorkspace() {
                   {studentName}
                 </div>
                 <div className="text-sm text-muted-foreground">
-                  {grade ? `Grade ${grade}` : "Grade not set"}
+                  {isParent ? "Parent account" : grade ? `Grade ${grade}` : "Grade not set"}
                 </div>
               </div>
             </div>
           </div>
 
           <nav className="space-y-0.5">
-            {navItems.map((item) => (
+            {visibleNavItems.map((item) => (
               <button
                 key={item.id}
                 type="button"
@@ -618,21 +737,44 @@ export function AIWorkspace() {
           </nav>
 
           <div className="mt-auto rounded-lg border border-border/60 bg-background/60 p-3">
-            <div className="text-sm text-muted-foreground">
-              Level {Math.floor(totalXp / 500) + 1}
-            </div>
-            <div className="mt-1 text-2xl font-semibold">{totalXp.toLocaleString()} XP</div>
-            <div className="mt-3 flex items-center gap-2 text-sm text-accent">
-              <Flame className="h-4 w-4" /> {streak}-day streak
-            </div>
-            <Progress className="mt-4" value={Math.min(100, ((totalXp % 500) / 500) * 100)} />
+            {isParent ? (
+              <>
+                <div className="text-sm text-muted-foreground">Family follow-up</div>
+                <div className="mt-1 text-2xl font-semibold">
+                  {parentTotals.students} linked student{parentTotals.students === 1 ? "" : "s"}
+                </div>
+                <div className="mt-3 grid gap-2 text-sm text-muted-foreground">
+                  <div className="flex items-center justify-between gap-3">
+                    <span>Sessions</span>
+                    <span className="font-medium text-foreground">{parentTotals.sessions}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <span>Tasks due</span>
+                    <span className="font-medium text-foreground">{parentTotals.tasksDue}</span>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="text-sm text-muted-foreground">
+                  Level {Math.floor(totalXp / 500) + 1}
+                </div>
+                <div className="mt-1 text-2xl font-semibold">{totalXp.toLocaleString()} XP</div>
+                <div className="mt-3 flex items-center gap-2 text-sm text-accent">
+                  <Flame className="h-4 w-4" /> {streak}-day streak
+                </div>
+                <Progress className="mt-4" value={Math.min(100, ((totalXp % 500) / 500) * 100)} />
+              </>
+            )}
           </div>
         </aside>
 
         <main className="min-w-0 lg:ml-[284px]">
           <header className="z-30 m-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/60 bg-card/95 px-5 py-4 shadow-xl backdrop-blur lg:fixed lg:left-[284px] lg:right-4 lg:top-0">
             <div>
-              <div className="text-sm text-muted-foreground">Good morning, {studentName}</div>
+              <div className="text-sm text-muted-foreground">
+                {isParent ? "Family learning overview" : `Good morning, ${studentName}`}
+              </div>
               <h1 className="font-display text-3xl font-semibold">{titleForView(activeView)}</h1>
             </div>
             <div className="flex items-center gap-2">
@@ -697,7 +839,9 @@ export function AIWorkspace() {
                 sessionId={sessionId}
                 status={status}
                 userId={session.user.id}
-                onGenerate={(nextPrompt) => handleAsk("quiz_generator", nextPrompt)}
+                onGenerate={(nextPrompt, metadata, sourceFileId) =>
+                  handleAsk("quiz_generator", nextPrompt, metadata, sourceFileId)
+                }
                 onOpenHistory={openSessionHistory}
               />
             )}
@@ -730,7 +874,10 @@ export function AIWorkspace() {
                 isBusy={isBusy}
                 prompt={prompt}
                 response={response}
-                onGenerate={() => handleAsk("flashcard_generator")}
+                userId={session.user.id}
+                onGenerate={(nextPrompt, metadata, sourceFileId) =>
+                  handleAsk("flashcard_generator", nextPrompt, metadata, sourceFileId)
+                }
                 onOpenHistory={openSessionHistory}
                 onPromptChange={setPrompt}
               />
@@ -753,9 +900,10 @@ export function AIWorkspace() {
                 dashboard={visibleDashboard}
                 isBusy={isBusy}
                 response={response}
+                userId={session.user.id}
                 onOpenHistory={openSessionHistory}
-                onSubmit={(nextPrompt, metadata) =>
-                  handleAsk("oral_practice", nextPrompt, metadata)
+                onSubmit={(nextPrompt, metadata, sourceFileId) =>
+                  handleAsk("oral_practice", nextPrompt, metadata, sourceFileId)
                 }
               />
             )}
@@ -802,7 +950,10 @@ export function AIWorkspace() {
               />
             )}
             {activeView === "parent_dashboard" && (
-              <ParentDashboardView dashboard={visibleDashboard} studentName={studentName} />
+              <ParentDashboardView
+                linkedStudents={linkedStudents}
+                onLinked={() => loadDashboard()}
+              />
             )}
             {activeView === "university_tools" && (
               <UniversityToolsView
@@ -874,6 +1025,7 @@ function DashboardOverview(props: {
     100,
     Math.round(((props.totalXp - levelStartXp) / (nextLevelXp - levelStartXp)) * 100),
   );
+  const recommendations = buildRecommendations(props.dashboard, props.weekTotals);
 
   return (
     <div className="grid gap-6 xl:grid-cols-[1fr_360px]">
@@ -936,6 +1088,25 @@ function DashboardOverview(props: {
                 </div>
                 <div className="truncate font-medium">{tool.label}</div>
                 <p className="mt-1 text-sm text-muted-foreground">{toolDescription(tool.id)}</p>
+              </button>
+            ))}
+          </div>
+        </Section>
+
+        <Section title="Recommended next steps">
+          <div className="grid gap-3 md:grid-cols-3">
+            {recommendations.map((item) => (
+              <button
+                key={item.view}
+                type="button"
+                onClick={() => props.onSelectView(item.view)}
+                className="rounded-lg border border-border/60 bg-background/40 p-4 text-left transition hover:border-primary/50 hover:bg-primary/5"
+              >
+                <div className="flex items-center gap-2 font-medium">
+                  <item.icon className="h-4 w-4 text-primary" />
+                  {item.title}
+                </div>
+                <p className="mt-2 text-sm leading-6 text-muted-foreground">{item.body}</p>
               </button>
             ))}
           </div>
@@ -1167,10 +1338,13 @@ function QuizView(props: {
   sessionId?: string;
   status: string;
   userId: string;
-  onGenerate: (prompt: string) => void;
+  onGenerate: (prompt: string, metadata?: Record<string, unknown>, sourceFileId?: string) => void;
   onOpenHistory: (session: RecentSession) => void;
 }) {
   const [topic, setTopic] = useState("");
+  const [sourceFile, setSourceFile] = useState<LearningFile | null>(null);
+  const [fileText, setFileText] = useState("");
+  const [fileStatus, setFileStatus] = useState("");
   const [questions, setQuestions] = useState("10");
   const [timeLimit, setTimeLimit] = useState("10");
   const [currentQuestion, setCurrentQuestion] = useState(0);
@@ -1195,6 +1369,59 @@ function QuizView(props: {
         0,
       )
     : 0;
+
+  async function handleSourceFile(file: File) {
+    setFileStatus("Reading file...");
+    try {
+      const extractedText = await extractStudyFileText(file);
+      setFileText(extractedText);
+      setFileStatus("Uploading source material...");
+      const uploaded = await uploadLearningFile({
+        userId: props.userId,
+        file,
+        fileName: file.name,
+        fileType: file.type,
+        extractedText,
+        purpose: "quiz_source",
+      });
+      setSourceFile(uploaded);
+      setFileStatus(`Uploaded ${file.name}.`);
+      if (!topic.trim()) setTopic(file.name.replace(/\.[^.]+$/, ""));
+    } catch (error) {
+      setFileStatus(error instanceof Error ? error.message : "Could not process file.");
+    }
+  }
+
+  function generateQuiz() {
+    const selectedTypes =
+      [
+        types.mcq && "multiple choice",
+        types.trueFalse && "true/false",
+        types.shortAnswer && "short answer",
+      ]
+        .filter(Boolean)
+        .join(", ") || "multiple choice";
+
+    const sourceInstruction = fileText
+      ? `Use this uploaded study material as the primary source:\n${trimForPrompt(fileText)}`
+      : `Use this topic: ${topic}.`;
+
+    props.onGenerate(
+      `Generate a ${questions || 10}-question quiz.
+Question types: ${selectedTypes}.
+Time limit: ${timeLimit || 10} minutes.
+${sourceInstruction}
+Return only valid JSON with title and questions. Each question must include question_text, question_type, options, correct_answer, and explanation.`,
+      sourceFile
+        ? {
+            source_file_id: sourceFile.id,
+            source_file_name: sourceFile.file_name,
+            source_file_type: sourceFile.file_type,
+          }
+        : undefined,
+      sourceFile?.id,
+    );
+  }
 
   useEffect(() => {
     setCurrentQuestion(0);
@@ -1377,6 +1604,13 @@ function QuizView(props: {
             value={timeLimit}
             onChange={(event) => setTimeLimit(event.target.value)}
           />
+          <FileUploadControl
+            className="mt-4"
+            label="Upload notes or PDF"
+            status={fileStatus}
+            selectedName={sourceFile?.file_name}
+            onFile={handleSourceFile}
+          />
           <div className="mt-4 space-y-2 text-sm">
             <label className="flex gap-2">
               <input
@@ -1411,20 +1645,8 @@ function QuizView(props: {
           </div>
           <Button
             className="mt-5 w-full"
-            disabled={props.isBusy || !topic.trim()}
-            onClick={() =>
-              props.onGenerate(
-                `Generate a ${questions || 10}-question quiz on ${topic}. Include: ${
-                  [
-                    types.mcq && "multiple choice",
-                    types.trueFalse && "true/false",
-                    types.shortAnswer && "short answer",
-                  ]
-                    .filter(Boolean)
-                    .join(", ") || "multiple choice"
-                }. Return only valid JSON with title and questions. Each question must include question_text, question_type, options, correct_answer, and explanation.`,
-              )
-            }
+            disabled={props.isBusy || (!topic.trim() && !fileText.trim())}
+            onClick={generateQuiz}
           >
             {props.isBusy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             Generate quiz
@@ -1727,7 +1949,8 @@ function FlashcardView(props: {
   isBusy: boolean;
   prompt: string;
   response: string;
-  onGenerate: () => void;
+  userId: string;
+  onGenerate: (prompt?: string, metadata?: Record<string, unknown>, sourceFileId?: string) => void;
   onOpenHistory: (session: RecentSession) => void;
   onPromptChange: (value: string) => void;
 }) {
@@ -1736,6 +1959,9 @@ function FlashcardView(props: {
   const generatedDeck = useMemo(() => parseFlashcardResponse(props.response), [props.response]);
   const [activeIndex, setActiveIndex] = useState(0);
   const [revealed, setRevealed] = useState(false);
+  const [sourceFile, setSourceFile] = useState<LearningFile | null>(null);
+  const [fileText, setFileText] = useState("");
+  const [fileStatus, setFileStatus] = useState("");
 
   useEffect(() => {
     setActiveIndex(0);
@@ -1743,6 +1969,45 @@ function FlashcardView(props: {
   }, [props.response]);
 
   const activeCard = generatedDeck?.cards[activeIndex];
+
+  async function handleSourceFile(file: File) {
+    setFileStatus("Reading file...");
+    try {
+      const extractedText = await extractStudyFileText(file);
+      setFileText(extractedText);
+      setFileStatus("Uploading source material...");
+      const uploaded = await uploadLearningFile({
+        userId: props.userId,
+        file,
+        fileName: file.name,
+        fileType: file.type,
+        extractedText,
+        purpose: "flashcard_source",
+      });
+      setSourceFile(uploaded);
+      setFileStatus(`Uploaded ${file.name}.`);
+      if (!props.prompt.trim()) props.onPromptChange(file.name.replace(/\.[^.]+$/, ""));
+    } catch (error) {
+      setFileStatus(error instanceof Error ? error.message : "Could not process file.");
+    }
+  }
+
+  function generateDeck() {
+    const prompt = fileText
+      ? `Create a study flashcard deck from this uploaded material:\n${trimForPrompt(fileText)}`
+      : props.prompt;
+    props.onGenerate(
+      prompt,
+      sourceFile
+        ? {
+            source_file_id: sourceFile.id,
+            source_file_name: sourceFile.file_name,
+            source_file_type: sourceFile.file_type,
+          }
+        : undefined,
+      sourceFile?.id,
+    );
+  }
 
   return (
     <ToolShell
@@ -1775,8 +2040,8 @@ function FlashcardView(props: {
           </div>
           <Button
             className="mt-4 w-full shrink-0"
-            onClick={props.onGenerate}
-            disabled={props.isBusy}
+            onClick={generateDeck}
+            disabled={props.isBusy || (!props.prompt.trim() && !fileText.trim())}
           >
             <Plus className="mr-2 h-4 w-4" />
             Generate new deck
@@ -1793,10 +2058,17 @@ function FlashcardView(props: {
             placeholder="Make 10 history flashcards about Ancient Egypt..."
             onChange={(event) => props.onPromptChange(event.target.value)}
           />
+          <FileUploadControl
+            className="mt-4"
+            label="Upload notes or PDF"
+            status={fileStatus}
+            selectedName={sourceFile?.file_name}
+            onFile={handleSourceFile}
+          />
           <Button
             className="mt-4"
-            onClick={props.onGenerate}
-            disabled={props.isBusy || !props.prompt.trim()}
+            onClick={generateDeck}
+            disabled={props.isBusy || (!props.prompt.trim() && !fileText.trim())}
           >
             {props.isBusy ? (
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -2190,8 +2462,9 @@ function OralCoachView(props: {
   dashboard: DashboardData | null;
   isBusy: boolean;
   response: string;
+  userId: string;
   onOpenHistory: (session: RecentSession) => void;
-  onSubmit: (prompt: string, metadata: Record<string, unknown>) => void;
+  onSubmit: (prompt: string, metadata: Record<string, unknown>, sourceFileId?: string) => void;
 }) {
   const [language, setLanguage] = useState("French");
   const [oralPrompt, setOralPrompt] = useState("");
@@ -2199,6 +2472,8 @@ function OralCoachView(props: {
   const [isRecording, setIsRecording] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const [audioUrl, setAudioUrl] = useState("");
+  const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
+  const [uploadedAudio, setUploadedAudio] = useState<LearningFile | null>(null);
   const [recordingStatus, setRecordingStatus] = useState("");
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -2232,6 +2507,8 @@ function OralCoachView(props: {
         URL.revokeObjectURL(audioUrl);
         setAudioUrl("");
       }
+      setAudioBlob(null);
+      setUploadedAudio(null);
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       streamRef.current = stream;
       audioChunksRef.current = [];
@@ -2246,6 +2523,7 @@ function OralCoachView(props: {
           type: recorder.mimeType || "audio/webm",
         });
         setAudioUrl(URL.createObjectURL(audioBlob));
+        setAudioBlob(audioBlob);
         stream.getTracks().forEach((track) => track.stop());
         streamRef.current = null;
         setRecordingStatus("Recording ready. Play it back and type what you said for feedback.");
@@ -2266,6 +2544,43 @@ function OralCoachView(props: {
     mediaRecorderRef.current?.stop();
     mediaRecorderRef.current = null;
     setIsRecording(false);
+  }
+
+  async function submitForFeedback() {
+    try {
+      let audioFile = uploadedAudio;
+      if (audioBlob && !audioFile) {
+        setRecordingStatus("Uploading recording...");
+        audioFile = await uploadLearningFile({
+          userId: props.userId,
+          file: audioBlob,
+          fileName: `oral-practice-${Date.now()}.webm`,
+          fileType: audioBlob.type || "audio/webm",
+          purpose: "oral_recording",
+          bucket: "oral-recordings",
+        });
+        setUploadedAudio(audioFile);
+        setRecordingStatus("Recording uploaded.");
+      }
+
+      props.onSubmit(
+        `Oral practice feedback request.
+Language: ${language}
+Prompt: ${oralPrompt}
+Transcript: ${transcript || oralPrompt}`,
+        {
+          language: language.toLowerCase(),
+          topic: oralPrompt,
+          transcript: transcript || oralPrompt,
+          audio_storage_path: audioFile?.storage_path,
+          duration_sec: seconds || undefined,
+          self_reviewed: Boolean(audioUrl),
+        },
+        audioFile?.id,
+      );
+    } catch (error) {
+      setRecordingStatus(error instanceof Error ? error.message : "Could not upload recording.");
+    }
   }
 
   return (
@@ -2340,19 +2655,7 @@ function OralCoachView(props: {
               {isRecording ? "Stop recording" : "Record my voice"}
             </Button>
             <Button
-              onClick={() =>
-                props.onSubmit(
-                  `Oral practice feedback request.
-Language: ${language}
-Prompt: ${oralPrompt}
-Transcript: ${transcript || oralPrompt}`,
-                  {
-                    language: language.toLowerCase(),
-                    topic: oralPrompt,
-                    transcript: transcript || oralPrompt,
-                  },
-                )
-              }
+              onClick={() => void submitForFeedback()}
               disabled={props.isBusy || (!oralPrompt.trim() && !transcript.trim())}
             >
               {props.isBusy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
@@ -2586,9 +2889,28 @@ function AnalyticsView(props: {
   )
     .sort((left, right) => right[1] - left[1])
     .slice(0, 4);
+  const subjectCounts = Object.entries(
+    recentSessions.reduce<Record<string, number>>((totals, session) => {
+      const subject = session.subject ?? "other";
+      totals[subject] = (totals[subject] ?? 0) + 1;
+      return totals;
+    }, {}),
+  ).sort((left, right) => left[1] - right[1]);
+  const weakSignals = [
+    ...subjectCounts.slice(0, 3).map(([subject, count]) => ({
+      label: formatToolName(subject),
+      note: `${count} saved session${count === 1 ? "" : "s"} recently`,
+    })),
+    ...(props.weekTotals.minutes < 120
+      ? [{ label: "Study consistency", note: "Less than 2 hours logged this week" }]
+      : []),
+    ...(props.weekTotals.quizzes < 2
+      ? [{ label: "Retrieval practice", note: "Fewer than 2 quizzes this week" }]
+      : []),
+  ].slice(0, 5);
 
   return (
-    <div className="grid gap-6 lg:grid-cols-3">
+    <div className="grid gap-6 lg:grid-cols-4">
       <Section title="Weekly analytics">
         <ProgressRow label="XP earned" value={props.weekTotals.xp} max={500} />
         <ProgressRow label="Study minutes" value={props.weekTotals.minutes} max={500} />
@@ -2621,6 +2943,26 @@ function AnalyticsView(props: {
           )}
         </div>
       </Section>
+      <Section title="Weak-area signals">
+        {weakSignals.length ? (
+          <div className="space-y-3">
+            {weakSignals.map((signal) => (
+              <div
+                key={`${signal.label}-${signal.note}`}
+                className="rounded-lg border border-border/60 bg-background/40 p-3"
+              >
+                <div className="font-medium capitalize">{signal.label}</div>
+                <p className="mt-1 text-sm text-muted-foreground">{signal.note}</p>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <EmptyState
+            title="No weak signals"
+            body="Keep studying to build stronger subject-level analytics."
+          />
+        )}
+      </Section>
     </div>
   );
 }
@@ -2632,15 +2974,17 @@ function SavedHistoryView(props: {
 }) {
   const [query, setQuery] = useState("");
   const [toolFilter, setToolFilter] = useState("all");
+  const [levelFilter, setLevelFilter] = useState<"all" | AcademicLevel>("all");
   const sessions = props.dashboard?.recentSessions ?? [];
   const toolOptions = Array.from(
     new Set(sessions.map((session) => viewForSessionType(session.type))),
   );
   const filteredSessions = sessions.filter((session) => {
     const matchesTool = toolFilter === "all" || viewForSessionType(session.type) === toolFilter;
+    const matchesLevel = levelFilter === "all" || session.academic_level === levelFilter;
     const haystack =
       `${session.title ?? ""} ${session.type} ${session.subject ?? ""}`.toLowerCase();
-    return matchesTool && haystack.includes(query.toLowerCase());
+    return matchesTool && matchesLevel && haystack.includes(query.toLowerCase());
   });
 
   return (
@@ -2665,6 +3009,27 @@ function SavedHistoryView(props: {
               ))}
             </div>
           </div>
+          <div>
+            <Label>Academic level</Label>
+            <div className="mt-3 grid gap-2">
+              {(
+                ["all", ...academicLevels.map((level) => level.value)] as Array<
+                  "all" | AcademicLevel
+                >
+              ).map((level) => (
+                <button
+                  key={level}
+                  type="button"
+                  onClick={() => setLevelFilter(level)}
+                  className={`rounded-lg border px-3 py-2 text-left text-sm ${
+                    levelFilter === level ? "border-primary bg-primary/10" : "border-border/60"
+                  }`}
+                >
+                  {level === "all" ? "All levels" : formatAcademicLevel(level)}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
       </Section>
       <Section title="Saved outputs">
@@ -2685,6 +3050,9 @@ function SavedHistoryView(props: {
                     <div className="mt-1 text-sm text-muted-foreground">
                       {formatToolName(viewForSessionType(session.type))} -{" "}
                       {session.subject ? formatToolName(session.subject) : "General"} -{" "}
+                      {session.academic_level
+                        ? `${formatAcademicLevel(session.academic_level)} - `
+                        : ""}
                       {new Date(session.created_at).toLocaleDateString()}
                     </div>
                   </div>
@@ -2704,11 +3072,47 @@ function SavedHistoryView(props: {
   );
 }
 
-function ParentDashboardView(props: { dashboard: DashboardData | null; studentName: string }) {
-  const sessions = props.dashboard?.recentSessions ?? [];
-  const weekStats = props.dashboard?.weekStats ?? [];
+function ParentDashboardView(props: {
+  linkedStudents: LinkedStudentSummary[];
+  onLinked: () => Promise<void> | void;
+}) {
+  const [studentEmail, setStudentEmail] = useState("");
+  const [linkStatus, setLinkStatus] = useState("");
+  const [isLinking, setIsLinking] = useState(false);
+  const activity = props.linkedStudents
+    .flatMap((student) =>
+      student.recentSessions.map((session) => ({
+        ...session,
+        studentName: student.profile.full_name ?? "Student",
+        studentId: student.profile.id,
+      })),
+    )
+    .sort((left, right) => Date.parse(right.created_at) - Date.parse(left.created_at));
+  const upcomingTasks = props.linkedStudents
+    .flatMap((student) =>
+      student.upcomingTasks.map((task) => ({
+        ...task,
+        studentName: student.profile.full_name ?? "Student",
+        studentId: student.profile.id,
+      })),
+    )
+    .sort((left, right) => {
+      const leftDate = left.due_date ? Date.parse(left.due_date) : Number.MAX_SAFE_INTEGER;
+      const rightDate = right.due_date ? Date.parse(right.due_date) : Number.MAX_SAFE_INTEGER;
+      return leftDate - rightDate || right.priority - left.priority;
+    });
+  const totalSessions = props.linkedStudents.reduce(
+    (sum, student) => sum + student.sessionCount,
+    0,
+  );
+  const totalXp = props.linkedStudents.reduce((sum, student) => sum + student.xpTotal, 0);
+  const minutesThisWeek = props.linkedStudents.reduce(
+    (sum, student) => sum + student.minutesThisWeek,
+    0,
+  );
+  const tasksDue = props.linkedStudents.reduce((sum, student) => sum + student.tasksDue, 0);
   const weakSubjects = Object.entries(
-    sessions.reduce<Record<string, number>>((totals, session) => {
+    activity.reduce<Record<string, number>>((totals, session) => {
       const subject = session.subject ?? "other";
       totals[subject] = (totals[subject] ?? 0) + 1;
       return totals;
@@ -2718,48 +3122,215 @@ function ParentDashboardView(props: { dashboard: DashboardData | null; studentNa
     .slice(0, 3);
 
   return (
-    <div className="grid gap-6 lg:grid-cols-3">
-      <Section title="Student progress">
-        <InfoRow label="Student" value={props.studentName} />
-        <InfoRow label="Total sessions" value={sessions.length} />
-        <InfoRow
-          label="Study minutes this week"
-          value={weekStats.reduce((sum, row) => sum + row.minutes_studied, 0)}
-        />
-        <InfoRow
-          label="Tasks due"
-          value={props.dashboard?.todayTasks.filter((task) => !task.completed).length ?? 0}
-        />
-      </Section>
-      <Section title="Parent summary">
-        <p className="text-sm leading-7 text-muted-foreground">
-          Version 1 parent mode gives guardians a quick view of activity, study consistency, saved
-          work, and upcoming tasks. Family linking and multi-student switching are prepared as the
-          next backend step.
-        </p>
-        <div className="mt-5 grid gap-2">
-          <Badge variant="outline">Activity monitoring</Badge>
-          <Badge variant="outline">Progress reports</Badge>
-          <Badge variant="outline">Family plan ready</Badge>
-        </div>
-      </Section>
-      <Section title="Areas to watch">
-        {weakSubjects.length ? (
-          <div className="space-y-3">
-            {weakSubjects.map(([subject, count]) => (
-              <div key={subject} className="flex items-center justify-between text-sm">
-                <span className="capitalize text-muted-foreground">{formatToolName(subject)}</span>
-                <span>{count} sessions</span>
-              </div>
-            ))}
+    <div className="space-y-6">
+      <section className="rounded-lg border border-border/60 bg-card p-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <Badge variant="outline" className="mb-3">
+              Parent dashboard
+            </Badge>
+            <h2 className="font-display text-4xl font-semibold">
+              Follow every student from one place
+            </h2>
+            <p className="mt-2 max-w-3xl text-muted-foreground">
+              Link student accounts by email, then monitor their AI sessions, study tasks, weak
+              subjects, activity, and progress without changing their learning workspace.
+            </p>
           </div>
-        ) : (
-          <EmptyState
-            title="No activity yet"
-            body="Weak-area signals appear after saved sessions."
-          />
-        )}
-      </Section>
+          <div className="rounded-lg bg-primary px-4 py-3 text-primary-foreground">
+            <div className="text-sm opacity-80">Family XP</div>
+            <div className="text-2xl font-semibold">{totalXp.toLocaleString()}</div>
+          </div>
+        </div>
+      </section>
+
+      <div className="grid gap-4 md:grid-cols-4">
+        <MetricCard
+          icon={Users}
+          label="Linked students"
+          value={props.linkedStudents.length}
+          note="Parent follow-up"
+        />
+        <MetricCard icon={History} label="Total sessions" value={totalSessions} note="All time" />
+        <MetricCard
+          icon={CalendarDays}
+          label="Study time"
+          value={`${(minutesThisWeek / 60).toFixed(1)} hrs`}
+          note="This week"
+        />
+        <MetricCard icon={Check} label="Tasks due" value={tasksDue} note="Needs follow-up" />
+      </div>
+
+      <div className="grid gap-6 xl:grid-cols-[360px_1fr]">
+        <div className="space-y-6">
+          <Section title="Link student">
+            <p className="mb-4 text-sm leading-6 text-muted-foreground">
+              Enter the email of an existing student account. QIP Study verifies the account and
+              connects it to this parent dashboard.
+            </p>
+            <Field label="Student email" value={studentEmail} onChange={setStudentEmail} />
+            <Button
+              className="mt-4 w-full"
+              disabled={isLinking || !studentEmail.trim()}
+              onClick={async () => {
+                setIsLinking(true);
+                setLinkStatus("");
+                try {
+                  const linked = await linkStudentToParent(studentEmail.trim());
+                  setStudentEmail("");
+                  setLinkStatus(`Linked ${linked.full_name ?? "student"} to this parent account.`);
+                  await props.onLinked();
+                } catch (error) {
+                  setLinkStatus(error instanceof Error ? error.message : "Could not link student.");
+                } finally {
+                  setIsLinking(false);
+                }
+              }}
+            >
+              {isLinking && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Link student
+            </Button>
+            {linkStatus && <p className="mt-3 text-sm text-muted-foreground">{linkStatus}</p>}
+          </Section>
+
+          <Section title="Areas to watch">
+            {weakSubjects.length ? (
+              <div className="space-y-3">
+                {weakSubjects.map(([subject, count]) => (
+                  <div
+                    key={subject}
+                    className="flex items-center justify-between rounded-lg border border-border/60 bg-background/40 p-3 text-sm"
+                  >
+                    <span className="capitalize text-muted-foreground">
+                      {formatToolName(subject)}
+                    </span>
+                    <span>{count} recent sessions</span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <EmptyState
+                title="No signals yet"
+                body="Weak-area signals appear after linked students save AI sessions."
+              />
+            )}
+          </Section>
+        </div>
+
+        <div className="space-y-6">
+          <Section title="Linked students">
+            {props.linkedStudents.length ? (
+              <div className="grid gap-3 lg:grid-cols-2">
+                {props.linkedStudents.map((student) => (
+                  <div
+                    key={student.profile.id}
+                    className="rounded-lg border border-border/60 bg-background/40 p-4"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="truncate font-medium">
+                          {student.profile.full_name ?? "Student"}
+                        </div>
+                        <div className="mt-1 text-sm text-muted-foreground">
+                          {student.profile.grade_level
+                            ? `Grade ${student.profile.grade_level}`
+                            : formatAcademicLevel(
+                                student.profile.academic_level ?? "high_school",
+                              )}{" "}
+                          - {student.xpTotal.toLocaleString()} XP
+                        </div>
+                      </div>
+                      <Badge variant="outline">{student.sessionCount} sessions</Badge>
+                    </div>
+                    <div className="mt-4 grid gap-2 sm:grid-cols-3">
+                      <InfoRow label="Week minutes" value={student.minutesThisWeek} />
+                      <InfoRow label="Tasks due" value={student.tasksDue} />
+                      <InfoRow
+                        label="Last active"
+                        value={
+                          student.lastActiveAt
+                            ? new Date(student.lastActiveAt).toLocaleDateString()
+                            : "No sessions"
+                        }
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <EmptyState
+                title="No students linked"
+                body="Link a student account by email to start monitoring progress."
+              />
+            )}
+          </Section>
+
+          <div className="grid gap-6 xl:grid-cols-2">
+            <Section title="Recent student activity">
+              {activity.length ? (
+                <div className="space-y-3">
+                  {activity.slice(0, 8).map((session, index) => (
+                    <div
+                      key={`${session.studentId}-${session.id}-${index}`}
+                      className="rounded-lg border border-border/60 bg-background/40 p-3"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="break-words font-medium">
+                            {session.title ?? formatToolName(session.type)}
+                          </div>
+                          <div className="mt-1 text-sm text-muted-foreground">
+                            {session.studentName} - {formatToolName(session.type)}
+                          </div>
+                        </div>
+                        <Badge variant="outline">+{session.xp_earned} XP</Badge>
+                      </div>
+                      <div className="mt-2 text-sm text-muted-foreground">
+                        {new Date(session.created_at).toLocaleString()}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <EmptyState
+                  title="No student activity yet"
+                  body="Recent saved AI sessions from linked students will appear here."
+                />
+              )}
+            </Section>
+
+            <Section title="Upcoming follow-up">
+              {upcomingTasks.length ? (
+                <div className="space-y-3">
+                  {upcomingTasks.slice(0, 8).map((task) => (
+                    <div
+                      key={`${task.studentId}-${task.id}`}
+                      className="rounded-lg border border-border/60 bg-background/40 p-3"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <div className="font-medium">{task.title}</div>
+                          <div className="mt-1 text-sm text-muted-foreground">
+                            {task.studentName} - {formatTaskTime(task)}
+                          </div>
+                        </div>
+                        <Badge variant={task.priority > 2 ? "default" : "outline"}>
+                          {task.priority > 2 ? "High" : "Due"}
+                        </Badge>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <EmptyState
+                  title="No upcoming tasks"
+                  body="Student planner tasks will appear here when they are due."
+                />
+              )}
+            </Section>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
@@ -3004,11 +3575,15 @@ function SignedOutWorkspace(props: {
   onAuthRoleChange: (role: "student" | "parent") => void;
   onEmailChange: (value: string) => void;
   onFullNameChange: (value: string) => void;
+  onGoogleSignIn: () => void;
   onPasswordChange: (value: string) => void;
+  onPasswordReset: () => void;
 }) {
   const [step, setStep] = useState(1);
   const [grade, setGrade] = useState("Grade 9 (age 14-15)");
   const [subjects, setSubjects] = useState(["Math", "Science", "English"]);
+  const isStudentSignup = props.authMode === "sign-up" && props.role === "student";
+  const isStudentPersonalizationStep = isStudentSignup && step === 2;
   const canContinue =
     props.email && props.password && (props.authMode === "sign-in" || props.fullName);
 
@@ -3055,13 +3630,17 @@ function SignedOutWorkspace(props: {
                     {props.authMode === "sign-up"
                       ? step === 1
                         ? "Create your account"
-                        : "Personalise your learning"
+                        : props.role === "student"
+                          ? "Personalise your learning"
+                          : "Set up parent access"
                       : "Welcome back"}
                   </h3>
                   <p className="text-sm text-muted-foreground">
-                    {props.authMode === "sign-up" && step === 2
+                    {isStudentPersonalizationStep
                       ? "We'll tailor content to your level."
-                      : `Use your ${APP_NAME} account to continue.`}
+                      : props.authMode === "sign-up" && props.role === "parent"
+                        ? "Parents can link student accounts after signup."
+                        : `Use your ${APP_NAME} account to continue.`}
                   </p>
                 </div>
                 <Button
@@ -3076,7 +3655,7 @@ function SignedOutWorkspace(props: {
                 </Button>
               </div>
 
-              {props.authMode === "sign-up" && step === 2 ? (
+              {isStudentPersonalizationStep ? (
                 <>
                   <Field label="Grade / year" value={grade} onChange={setGrade} />
                   <div>
@@ -3120,6 +3699,16 @@ function SignedOutWorkspace(props: {
                     value={props.password}
                     onChange={props.onPasswordChange}
                   />
+                  {props.authMode === "sign-in" && (
+                    <button
+                      type="button"
+                      onClick={props.onPasswordReset}
+                      disabled={props.isBusy}
+                      className="text-left text-sm font-medium text-primary transition hover:text-primary/80 disabled:opacity-60"
+                    >
+                      Forgot password?
+                    </button>
+                  )}
                   {props.authMode === "sign-up" && (
                     <div>
                       <Label>I am a</Label>
@@ -3144,11 +3733,33 @@ function SignedOutWorkspace(props: {
                 </>
               )}
 
+              {(props.authMode === "sign-in" || step === 1) && (
+                <div className="space-y-3">
+                  <div className="flex items-center gap-3">
+                    <div className="h-px flex-1 bg-border" />
+                    <span className="text-xs uppercase tracking-wide text-muted-foreground">
+                      or
+                    </span>
+                    <div className="h-px flex-1 bg-border" />
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="w-full"
+                    onClick={props.onGoogleSignIn}
+                    disabled={props.isBusy}
+                  >
+                    <GoogleIcon className="mr-2 h-5 w-5" />
+                    Continue with Google
+                  </Button>
+                </div>
+              )}
+
               <Button
                 className="w-full"
                 disabled={props.isBusy || !canContinue}
                 onClick={() => {
-                  if (props.authMode === "sign-up" && step === 1) {
+                  if (isStudentSignup && step === 1) {
                     setStep(2);
                     return;
                   }
@@ -3158,16 +3769,78 @@ function SignedOutWorkspace(props: {
                 {props.isBusy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                 {props.authMode === "sign-in"
                   ? "Sign in"
-                  : step === 1
+                  : isStudentSignup && step === 1
                     ? "Create account"
-                    : "Start learning"}
+                    : props.role === "parent"
+                      ? "Create parent account"
+                      : "Start learning"}
               </Button>
-              {props.authMode === "sign-up" && (
+              {isStudentSignup && (
                 <div className="text-center text-sm text-muted-foreground">Step {step} of 2</div>
               )}
             </div>
           )}
           {props.status && <p className="mt-4 text-sm text-muted-foreground">{props.status}</p>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function GoogleIcon(props: { className?: string }) {
+  return (
+    <svg className={props.className} viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.84 14.1c-.22-.66-.35-1.36-.35-2.1s.13-1.44.35-2.1V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l3.66-2.84z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06L5.84 9.9C6.71 7.3 9.14 5.38 12 5.38z"
+      />
+    </svg>
+  );
+}
+
+function PasswordRecoveryWorkspace(props: {
+  isBusy: boolean;
+  password: string;
+  status: string;
+  onPasswordChange: (value: string) => void;
+  onUpdatePassword: () => void;
+}) {
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-background px-6 py-12 text-foreground">
+      <div className="w-full max-w-md rounded-lg border border-border/60 bg-card p-6 shadow-xl">
+        <BrandLogo />
+        <h1 className="mt-8 font-display text-3xl font-semibold">Set a new password</h1>
+        <p className="mt-2 text-sm text-muted-foreground">
+          Enter a new password for your {APP_NAME} account.
+        </p>
+        <div className="mt-6 space-y-4">
+          <Field
+            label="New password"
+            type="password"
+            value={props.password}
+            onChange={props.onPasswordChange}
+          />
+          <Button
+            className="w-full"
+            onClick={props.onUpdatePassword}
+            disabled={props.isBusy || props.password.length < 6}
+          >
+            {props.isBusy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            Update password
+          </Button>
+          {props.status && <p className="text-sm text-muted-foreground">{props.status}</p>}
         </div>
       </div>
     </div>
@@ -3483,6 +4156,43 @@ function DeckRow(props: { title: string; count: string; note: string }) {
   );
 }
 
+function FileUploadControl(props: {
+  className?: string;
+  label: string;
+  selectedName?: string;
+  status?: string;
+  onFile: (file: File) => void;
+}) {
+  const inputId = useMemo(() => `file-upload-${Math.random().toString(36).slice(2)}`, []);
+
+  return (
+    <div className={props.className}>
+      <Label htmlFor={inputId}>{props.label}</Label>
+      <label
+        htmlFor={inputId}
+        className="mt-2 flex cursor-pointer items-center gap-3 rounded-lg border border-dashed border-border/70 bg-background/50 p-3 text-sm transition hover:border-primary/60 hover:bg-primary/5"
+      >
+        <Upload className="h-4 w-4 text-primary" />
+        <span className="min-w-0 flex-1 truncate">
+          {props.selectedName ?? "Choose PDF, TXT, Markdown, or notes file"}
+        </span>
+      </label>
+      <input
+        id={inputId}
+        className="sr-only"
+        type="file"
+        accept=".pdf,.txt,.md,.markdown,text/plain,application/pdf"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          if (file) props.onFile(file);
+          event.currentTarget.value = "";
+        }}
+      />
+      {props.status && <p className="mt-2 text-xs text-muted-foreground">{props.status}</p>}
+    </div>
+  );
+}
+
 function Field(props: {
   label: string;
   type?: string;
@@ -3611,6 +4321,121 @@ function formatAcademicLevel(level: AcademicLevel) {
 
 function formatSubscriptionPlan(plan: SubscriptionPlan) {
   return subscriptionPlans.find((item) => item.id === plan)?.name ?? "Free";
+}
+
+function buildRecommendations(
+  dashboard: DashboardData | null,
+  weekTotals: { xp: number; minutes: number; sessions: number; quizzes: number },
+) {
+  const tasksDue = (dashboard?.todayTasks ?? []).filter((task) => !task.completed).length;
+  const cardsDue = dashboard?.cardsDueCount ?? 0;
+  const recentSessions = dashboard?.recentSessions ?? [];
+  const usedQuiz = recentSessions.some(
+    (session) => viewForSessionType(session.type) === "quiz_generator",
+  );
+
+  if (tasksDue > 0) {
+    return [
+      {
+        icon: CalendarDays,
+        title: "Finish today's plan",
+        body: `${tasksDue} study task${tasksDue === 1 ? "" : "s"} need attention today.`,
+        view: "study_planner" as ViewId,
+      },
+      {
+        icon: Sparkles,
+        title: "Review flashcards",
+        body: `${cardsDue} card${cardsDue === 1 ? "" : "s"} are due for memory practice.`,
+        view: "flashcard_generator" as ViewId,
+      },
+      {
+        icon: Brain,
+        title: "Check understanding",
+        body: "Generate a short quiz from your latest topic.",
+        view: "quiz_generator" as ViewId,
+      },
+    ];
+  }
+
+  if (!usedQuiz || weekTotals.quizzes === 0) {
+    return [
+      {
+        icon: Brain,
+        title: "Create your first quiz",
+        body: "Turn a topic or uploaded notes into an interactive quiz.",
+        view: "quiz_generator" as ViewId,
+      },
+      {
+        icon: BookOpen,
+        title: "Ask homework help",
+        body: "Start with one problem and get step-by-step guidance.",
+        view: "homework_helper" as ViewId,
+      },
+      {
+        icon: BarChart3,
+        title: "Build analytics",
+        body: "Complete more sessions to unlock stronger progress signals.",
+        view: "analytics" as ViewId,
+      },
+    ];
+  }
+
+  return [
+    {
+      icon: FileText,
+      title: "Improve writing",
+      body: "Paste a draft for grammar, structure, and academic feedback.",
+      view: "writing_assistant" as ViewId,
+    },
+    {
+      icon: Lightbulb,
+      title: "Go deeper",
+      body: "Simplify a science concept, then turn it into a quiz.",
+      view: "science_explainer" as ViewId,
+    },
+    {
+      icon: BarChart3,
+      title: "Review progress",
+      body: "Check your study time, engagement, and tool usage.",
+      view: "analytics" as ViewId,
+    },
+  ];
+}
+
+async function extractStudyFileText(file: File) {
+  if (file.size > 12 * 1024 * 1024) {
+    throw new Error("File is too large. Please upload a file under 12MB.");
+  }
+
+  if (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")) {
+    const pdfjsLib = await import("pdfjs-dist");
+    pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+    const data = await file.arrayBuffer();
+    const pdf = await pdfjsLib.getDocument({ data }).promise;
+    const pageTexts = await Promise.all(
+      Array.from({ length: Math.min(pdf.numPages, 30) }, async (_, index) => {
+        const page = await pdf.getPage(index + 1);
+        const textContent = await page.getTextContent();
+        return textContent.items
+          .map((item) => ("str" in item ? item.str : ""))
+          .filter(Boolean)
+          .join(" ");
+      }),
+    );
+    const text = pageTexts.join("\n\n").trim();
+    if (!text) throw new Error("Could not extract readable text from this PDF.");
+    return text;
+  }
+
+  const text = await file.text();
+  if (!text.trim()) throw new Error("This file does not contain readable text.");
+  return text;
+}
+
+function trimForPrompt(value: string, maxLength = 14000) {
+  const normalized = value.replace(/\s+/g, " ").trim();
+  if (normalized.length <= maxLength) return normalized;
+  return `${normalized.slice(0, maxLength)}\n\n[Source material trimmed for AI context.]`;
 }
 
 function toolHistory(dashboard: DashboardData | null, type: AiSessionType) {

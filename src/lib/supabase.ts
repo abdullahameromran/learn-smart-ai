@@ -41,6 +41,7 @@ export type AiRequest = {
   session_id?: string;
   subject?: SubjectArea;
   topic_id?: string;
+  source_file_id?: string;
   metadata?: Record<string, unknown>;
 };
 
@@ -71,8 +72,22 @@ export type RecentSession = {
   id: string;
   type: string;
   subject: SubjectArea | null;
+  academic_level?: AcademicLevel | null;
   title: string | null;
   xp_earned: number;
+  created_at: string;
+};
+
+export type LearningFile = {
+  id: string;
+  user_id: string;
+  bucket_id: string;
+  storage_path: string;
+  file_name: string;
+  file_type: string | null;
+  file_size: number | null;
+  extracted_text: string | null;
+  purpose: string;
   created_at: string;
 };
 
@@ -136,6 +151,27 @@ export type DashboardData = {
   cardsDueCount: number;
   leaderboard: LeaderboardRow[];
   recentDecks: FlashcardDeck[];
+};
+
+export type LinkedStudentSummary = {
+  profile: Profile;
+  sessionCount: number;
+  xpTotal: number;
+  minutesThisWeek: number;
+  tasksDue: number;
+  lastActiveAt: string | null;
+  recentSessions: RecentSession[];
+  upcomingTasks: StudyTask[];
+};
+
+export type UploadLearningFileInput = {
+  userId: string;
+  file: File | Blob;
+  fileName: string;
+  fileType?: string | null;
+  extractedText?: string | null;
+  purpose: "quiz_source" | "flashcard_source" | "oral_recording" | "study_material";
+  bucket?: "study-materials" | "oral-recordings";
 };
 
 export type CreateStudyTaskInput = {
@@ -459,6 +495,28 @@ export async function signInWithEmail(email: string, password: string) {
   return supabase.auth.signInWithPassword({ email, password });
 }
 
+export async function signInWithGoogle() {
+  if (!supabase) throw new Error("Supabase is not configured.");
+  return supabase.auth.signInWithOAuth({
+    provider: "google",
+    options: {
+      redirectTo: `${window.location.origin}/dashboard`,
+    },
+  });
+}
+
+export async function sendPasswordResetEmail(email: string) {
+  if (!supabase) throw new Error("Supabase is not configured.");
+  return supabase.auth.resetPasswordForEmail(email, {
+    redirectTo: `${window.location.origin}/dashboard`,
+  });
+}
+
+export async function updatePassword(password: string) {
+  if (!supabase) throw new Error("Supabase is not configured.");
+  return supabase.auth.updateUser({ password });
+}
+
 export async function signUpWithEmail(
   email: string,
   password: string,
@@ -514,7 +572,7 @@ export async function getDashboardData(userId: string): Promise<DashboardData> {
     supabase.from("profiles").select("*").eq("id", userId).maybeSingle(),
     supabase
       .from("ai_sessions")
-      .select("id,type,subject,title,xp_earned,created_at")
+      .select("id,type,subject,academic_level,title,xp_earned,created_at")
       .eq("user_id", userId)
       .order("created_at", { ascending: false })
       .limit(250),
@@ -658,6 +716,7 @@ export async function getDashboardData(userId: string): Promise<DashboardData> {
         id: row.session_id,
         type: "writing_assistant",
         subject: "english" as SubjectArea,
+        academic_level: parentSession?.academic_level ?? null,
         title: row.content,
         xp_earned: parentSession?.xp_earned ?? 15,
         created_at: row.created_at,
@@ -669,6 +728,7 @@ export async function getDashboardData(userId: string): Promise<DashboardData> {
       id: row.session_id,
       type: "homework_helper",
       subject: row.subject,
+      academic_level: rawSessionById.get(row.session_id)?.academic_level ?? null,
       title: row.question,
       xp_earned: 15,
       created_at: row.created_at,
@@ -677,6 +737,7 @@ export async function getDashboardData(userId: string): Promise<DashboardData> {
       id: row.session_id,
       type: "math_solver",
       subject: "math" as SubjectArea,
+      academic_level: rawSessionById.get(row.session_id)?.academic_level ?? null,
       title: row.problem_text,
       xp_earned: 15,
       created_at: row.created_at,
@@ -685,6 +746,7 @@ export async function getDashboardData(userId: string): Promise<DashboardData> {
       id: row.session_id,
       type: "writing_assistant",
       subject: "english" as SubjectArea,
+      academic_level: rawSessionById.get(row.session_id)?.academic_level ?? null,
       title: row.title || row.document_type,
       xp_earned: 15,
       created_at: row.created_at,
@@ -694,6 +756,7 @@ export async function getDashboardData(userId: string): Promise<DashboardData> {
       id: row.session_id,
       type: "study_planner",
       subject: null,
+      academic_level: rawSessionById.get(row.session_id)?.academic_level ?? null,
       title: row.title || row.goal || "Study plan",
       xp_earned: 10,
       created_at: row.created_at,
@@ -702,6 +765,7 @@ export async function getDashboardData(userId: string): Promise<DashboardData> {
       id: row.session_id,
       type: "oral_practice",
       subject: "language" as SubjectArea,
+      academic_level: rawSessionById.get(row.session_id)?.academic_level ?? null,
       title: row.topic || row.language,
       xp_earned: 25,
       created_at: row.created_at,
@@ -788,6 +852,128 @@ export async function createStudyTask(input: CreateStudyTaskInput): Promise<Stud
   return data as StudyTask;
 }
 
+export async function uploadLearningFile(input: UploadLearningFileInput): Promise<LearningFile> {
+  if (!supabase) throw new Error("Supabase is not configured.");
+
+  const bucket = input.bucket ?? "study-materials";
+  const safeName = input.fileName.replace(/[^\w.-]+/g, "-").slice(-120);
+  const storagePath = `${input.userId}/${Date.now()}-${safeName}`;
+  const { error: uploadError } = await supabase.storage
+    .from(bucket)
+    .upload(storagePath, input.file, {
+      contentType: input.fileType ?? undefined,
+      upsert: false,
+    });
+
+  if (uploadError) throw uploadError;
+
+  const { data, error } = await supabase
+    .from("learning_files")
+    .insert({
+      user_id: input.userId,
+      bucket_id: bucket,
+      storage_path: storagePath,
+      file_name: input.fileName,
+      file_type: input.fileType,
+      file_size: input.file.size,
+      extracted_text: input.extractedText,
+      purpose: input.purpose,
+    })
+    .select("*")
+    .single();
+
+  if (error) throw error;
+  return data as LearningFile;
+}
+
+export async function linkStudentToParent(studentEmail: string): Promise<Profile> {
+  if (!supabase) throw new Error("Supabase is not configured.");
+
+  const { data, error } = await supabase.rpc("link_student_to_parent", {
+    p_student_email: studentEmail,
+  });
+
+  if (error) throw error;
+  return data as Profile;
+}
+
+export async function getLinkedStudentSummaries(parentId: string): Promise<LinkedStudentSummary[]> {
+  if (!supabase) throw new Error("Supabase is not configured.");
+
+  const { data: students, error } = await supabase
+    .from("profiles")
+    .select("*")
+    .eq("parent_id", parentId)
+    .eq("role", "student")
+    .order("created_at", { ascending: false });
+
+  if (error) throw error;
+
+  const today = new Date();
+  const todayIso = today.toISOString().slice(0, 10);
+  const weekStart = new Date(today);
+  weekStart.setDate(today.getDate() - 6);
+  const weekStartIso = weekStart.toISOString().slice(0, 10);
+
+  return Promise.all(
+    ((students ?? []) as Profile[]).map(async (profile) => {
+      const [sessionResult, statsResult, tasksCountResult, tasksResult] = await Promise.all([
+        supabase
+          .from("ai_sessions")
+          .select("id,type,subject,academic_level,title,xp_earned,created_at", { count: "exact" })
+          .eq("user_id", profile.id)
+          .order("created_at", { ascending: false })
+          .limit(6),
+        supabase
+          .from("daily_stats")
+          .select("minutes_studied")
+          .eq("user_id", profile.id)
+          .gte("stat_date", weekStartIso),
+        supabase
+          .from("study_tasks")
+          .select("id", { count: "exact", head: true })
+          .eq("user_id", profile.id)
+          .gte("due_date", todayIso)
+          .eq("completed", false),
+        supabase
+          .from("study_tasks")
+          .select("id,title,description,subject,due_date,due_time,duration_min,completed,priority")
+          .eq("user_id", profile.id)
+          .gte("due_date", todayIso)
+          .eq("completed", false)
+          .order("due_date", { ascending: true })
+          .order("priority", { ascending: false })
+          .limit(6),
+      ]);
+
+      return {
+        profile,
+        sessionCount: sessionResult.count ?? 0,
+        xpTotal: profile.xp_total ?? 0,
+        minutesThisWeek: (statsResult.data ?? []).reduce(
+          (sum, row) => sum + (row.minutes_studied ?? 0),
+          0,
+        ),
+        tasksDue: tasksCountResult.count ?? 0,
+        lastActiveAt: sessionResult.data?.[0]?.created_at ?? null,
+        recentSessions: (sessionResult.data ?? []) as RecentSession[],
+        upcomingTasks: (tasksResult.data ?? []) as StudyTask[],
+      };
+    }),
+  );
+}
+
+export async function awardEligibleBadges(userId: string): Promise<number> {
+  if (!supabase) throw new Error("Supabase is not configured.");
+
+  const { data, error } = await supabase.rpc("award_eligible_badges", {
+    p_user_id: userId,
+  });
+
+  if (error) throw error;
+  return Number(data ?? 0);
+}
+
 export async function saveQuizAttemptForSession(input: SaveQuizAttemptInput) {
   if (!supabase) throw new Error("Supabase is not configured.");
 
@@ -818,6 +1004,9 @@ export async function saveQuizAttemptForSession(input: SaveQuizAttemptInput) {
     .single();
 
   if (error) throw error;
+  await awardEligibleBadges(input.userId).catch((badgeError) =>
+    console.warn("Badge awarding failed", badgeError),
+  );
   return data as { id: string };
 }
 
