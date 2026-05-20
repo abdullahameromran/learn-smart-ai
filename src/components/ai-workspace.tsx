@@ -19,6 +19,7 @@ import {
   Lightbulb,
   Loader2,
   LogOut,
+  Menu,
   Mic,
   Moon,
   PenLine,
@@ -33,6 +34,7 @@ import {
   Upload,
   User,
   Users,
+  X,
   Zap,
 } from "lucide-react";
 
@@ -189,6 +191,7 @@ const navItems: Array<{
   label: string;
   icon: React.ComponentType<{ className?: string }>;
   phase2?: boolean;
+  disabled?: boolean;
 }> = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
   { id: "homework_helper", label: "Homework helper", icon: BookOpen },
@@ -197,8 +200,14 @@ const navItems: Array<{
   { id: "math_solver", label: "Math solver", icon: Sigma },
   { id: "flashcard_generator", label: "Flashcards", icon: Sparkles },
   { id: "study_planner", label: "Study planner", icon: CalendarDays },
-  { id: "oral_practice", label: "Oral coach", icon: Mic, phase2: true },
-  { id: "science_explainer", label: "Science explainer", icon: Lightbulb, phase2: true },
+  { id: "oral_practice", label: "Oral coach", icon: Mic, phase2: true, disabled: true },
+  {
+    id: "science_explainer",
+    label: "Science explainer",
+    icon: Lightbulb,
+    phase2: true,
+    disabled: true,
+  },
   { id: "analytics", label: "Analytics", icon: BarChart3 },
   { id: "saved_history", label: "Saved history", icon: History },
   { id: "parent_dashboard", label: "Parent dashboard", icon: Users },
@@ -558,6 +567,7 @@ export function AIWorkspace() {
   const [localRecentSessions, setLocalRecentSessions] = useState<RecentSession[]>([]);
   const [isBusy, setIsBusy] = useState(false);
   const [isDashboardLoading, setIsDashboardLoading] = useState(false);
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const roleDefaultAppliedRef = useRef(false);
 
   const studentName = dashboard?.profile?.full_name || session?.user.email || "Student";
@@ -950,10 +960,42 @@ export function AIWorkspace() {
   return (
     <div className="min-h-screen bg-background text-foreground">
       <div className="min-h-screen lg:block">
-        <aside className="bg-card px-4 py-5 lg:fixed lg:inset-y-4 lg:left-4 lg:z-40 lg:flex lg:w-[252px] lg:flex-col lg:overflow-hidden lg:rounded-2xl lg:border lg:border-border/60 lg:shadow-xl">
+        <Button
+          variant="outline"
+          size="icon"
+          className="fixed left-4 top-4 z-50 shadow-lg lg:hidden"
+          onClick={() => setIsMobileSidebarOpen(true)}
+          title="Open navigation"
+        >
+          <Menu className="h-4 w-4" />
+        </Button>
+        {isMobileSidebarOpen && (
+          <button
+            type="button"
+            aria-label="Close navigation"
+            className="fixed inset-0 z-40 bg-background/70 backdrop-blur-sm lg:hidden"
+            onClick={() => setIsMobileSidebarOpen(false)}
+          />
+        )}
+        <aside
+          className={`fixed inset-y-3 left-3 z-50 flex w-[272px] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-2xl border border-border/60 bg-card px-4 py-5 shadow-2xl transition-transform duration-200 lg:inset-y-4 lg:left-4 lg:z-40 lg:w-[252px] lg:translate-x-0 lg:shadow-xl ${
+            isMobileSidebarOpen ? "translate-x-0" : "-translate-x-[calc(100%+24px)]"
+          }`}
+        >
           <div className="mb-4 flex items-center justify-between">
             <BrandLogo />
-            <ThemeToggle />
+            <div className="flex items-center gap-2">
+              <ThemeToggle />
+              <Button
+                variant="outline"
+                size="icon"
+                className="lg:hidden"
+                onClick={() => setIsMobileSidebarOpen(false)}
+                title="Close navigation"
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
           </div>
 
           <div className="mb-4 min-w-0 rounded-lg border border-border/60 bg-background/60 p-3">
@@ -975,21 +1017,26 @@ export function AIWorkspace() {
               <button
                 key={item.id}
                 type="button"
+                disabled={item.disabled}
                 onClick={() => {
+                  if (item.disabled) return;
                   setActiveView(item.id);
+                  setIsMobileSidebarOpen(false);
                   resetActiveConversation(isToolView(item.id) ? defaultPrompt(item.id) : "");
                 }}
                 className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm transition ${
                   activeView === item.id
                     ? "bg-primary text-primary-foreground"
-                    : "text-muted-foreground hover:bg-secondary hover:text-foreground"
+                    : item.disabled
+                      ? "cursor-not-allowed text-muted-foreground/50"
+                      : "text-muted-foreground hover:bg-secondary hover:text-foreground"
                 }`}
               >
                 <span className="flex items-center gap-3">
                   <item.icon className="h-4 w-4" />
                   {item.label}
                 </span>
-                {item.phase2 && <span className="text-[10px] opacity-70">Phase 2</span>}
+                {item.phase2 && <span className="text-[10px] opacity-70">Soon</span>}
               </button>
             ))}
           </nav>
@@ -1027,7 +1074,7 @@ export function AIWorkspace() {
           </div>
         </aside>
 
-        <main className="min-w-0 lg:ml-[284px]">
+        <main className="min-w-0 pt-16 lg:ml-[284px] lg:pt-0">
           <header className="z-30 m-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/60 bg-card/95 px-5 py-4 shadow-xl backdrop-blur lg:fixed lg:left-[284px] lg:right-4 lg:top-0">
             <div>
               <div className="text-sm text-muted-foreground">
@@ -3439,7 +3486,14 @@ function ParentDashboardView(props: {
   const [studentEmail, setStudentEmail] = useState("");
   const [linkStatus, setLinkStatus] = useState("");
   const [isLinking, setIsLinking] = useState(false);
-  const activity = props.linkedStudents
+  const [selectedStudentId, setSelectedStudentId] = useState("all");
+  const selectedStudent =
+    selectedStudentId === "all"
+      ? null
+      : (props.linkedStudents.find((student) => student.profile.id === selectedStudentId) ?? null);
+  const scopedStudents = selectedStudent ? [selectedStudent] : props.linkedStudents;
+  const focusLabel = selectedStudent?.profile.full_name ?? "All students";
+  const activity = scopedStudents
     .flatMap((student) =>
       student.recentSessions.map((session) => ({
         ...session,
@@ -3461,16 +3515,26 @@ function ParentDashboardView(props: {
       const rightDate = right.due_date ? Date.parse(right.due_date) : Number.MAX_SAFE_INTEGER;
       return leftDate - rightDate || right.priority - left.priority;
     });
-  const totalSessions = props.linkedStudents.reduce(
-    (sum, student) => sum + student.sessionCount,
+  const totalSessions = scopedStudents.reduce((sum, student) => sum + student.sessionCount, 0);
+  const familyXp = props.linkedStudents.reduce((sum, student) => sum + student.xpTotal, 0);
+  const totalXp = scopedStudents.reduce((sum, student) => sum + student.xpTotal, 0);
+  const minutesThisWeek = scopedStudents.reduce((sum, student) => sum + student.minutesThisWeek, 0);
+  const sessionsThisWeek = scopedStudents.reduce(
+    (sum, student) => sum + (student.sessionsThisWeek ?? 0),
     0,
   );
-  const totalXp = props.linkedStudents.reduce((sum, student) => sum + student.xpTotal, 0);
-  const minutesThisWeek = props.linkedStudents.reduce(
-    (sum, student) => sum + student.minutesThisWeek,
+  const quizzesTaken = scopedStudents.reduce(
+    (sum, student) => sum + (student.quizzesTaken ?? 0),
     0,
   );
-  const tasksDue = props.linkedStudents.reduce((sum, student) => sum + student.tasksDue, 0);
+  const tasksDue = scopedStudents.reduce((sum, student) => sum + student.tasksDue, 0);
+  const toolBreakdown = Object.entries(
+    activity.reduce<Record<string, number>>((totals, session) => {
+      const tool = formatToolName(viewForSessionType(session.type));
+      totals[tool] = (totals[tool] ?? 0) + 1;
+      return totals;
+    }, {}),
+  ).sort((left, right) => right[1] - left[1]);
   const weakSubjects = Object.entries(
     activity.reduce<Record<string, number>>((totals, session) => {
       const subject = session.subject ?? "other";
@@ -3480,6 +3544,22 @@ function ParentDashboardView(props: {
   )
     .sort((left, right) => left[1] - right[1])
     .slice(0, 3);
+  const subjectBreakdown = Object.entries(
+    activity.reduce<Record<string, number>>((totals, session) => {
+      const subject = session.subject ?? "other";
+      totals[subject] = (totals[subject] ?? 0) + 1;
+      return totals;
+    }, {}),
+  ).sort((left, right) => right[1] - left[1]);
+
+  useEffect(() => {
+    if (
+      selectedStudentId !== "all" &&
+      !props.linkedStudents.some((student) => student.profile.id === selectedStudentId)
+    ) {
+      setSelectedStudentId("all");
+    }
+  }, [props.linkedStudents, selectedStudentId]);
 
   return (
     <div className="space-y-6">
@@ -3499,17 +3579,49 @@ function ParentDashboardView(props: {
           </div>
           <div className="rounded-lg bg-primary px-4 py-3 text-primary-foreground">
             <div className="text-sm opacity-80">Family XP</div>
-            <div className="text-2xl font-semibold">{totalXp.toLocaleString()}</div>
+            <div className="text-2xl font-semibold">{familyXp.toLocaleString()}</div>
           </div>
         </div>
       </section>
 
-      <div className="grid gap-4 md:grid-cols-4">
+      <Section title="Student focus">
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setSelectedStudentId("all")}
+            className={`rounded-lg border px-4 py-2 text-sm transition hover:border-primary/50 hover:bg-primary/5 ${
+              selectedStudentId === "all" ? "border-primary bg-primary/10" : "border-border/60"
+            }`}
+          >
+            All students
+          </button>
+          {props.linkedStudents.map((student) => (
+            <button
+              key={student.profile.id}
+              type="button"
+              onClick={() => setSelectedStudentId(student.profile.id)}
+              className={`rounded-lg border px-4 py-2 text-sm transition hover:border-primary/50 hover:bg-primary/5 ${
+                selectedStudentId === student.profile.id
+                  ? "border-primary bg-primary/10"
+                  : "border-border/60"
+              }`}
+            >
+              {student.profile.full_name ?? "Student"}
+            </button>
+          ))}
+        </div>
+        <p className="mt-3 text-sm text-muted-foreground">
+          Showing dashboard data for {focusLabel}. Select one student to separate their activity
+          from the family overview.
+        </p>
+      </Section>
+
+      <div className="grid gap-4 md:grid-cols-6">
         <MetricCard
           icon={Users}
           label="Linked students"
           value={props.linkedStudents.length}
-          note="Parent follow-up"
+          note={selectedStudent ? "Family total" : "Parent follow-up"}
         />
         <MetricCard icon={History} label="Total sessions" value={totalSessions} note="All time" />
         <MetricCard
@@ -3518,11 +3630,44 @@ function ParentDashboardView(props: {
           value={`${(minutesThisWeek / 60).toFixed(1)} hrs`}
           note="This week"
         />
+        <MetricCard icon={Zap} label="Week sessions" value={sessionsThisWeek} note="This week" />
+        <MetricCard icon={Brain} label="Quizzes" value={quizzesTaken} note="Attempts" />
         <MetricCard icon={Check} label="Tasks due" value={tasksDue} note="Needs follow-up" />
       </div>
 
       <div className="grid gap-6 xl:grid-cols-[360px_1fr]">
         <div className="space-y-6">
+          {selectedStudent && (
+            <Section title="Selected student">
+              <div className="space-y-3">
+                <InfoRow label="Name" value={selectedStudent.profile.full_name ?? "Student"} />
+                <InfoRow
+                  label="Academic level"
+                  value={formatAcademicLevel(
+                    selectedStudent.profile.academic_level ?? "high_school",
+                  )}
+                />
+                <InfoRow
+                  label="Grade"
+                  value={
+                    selectedStudent.profile.grade_level
+                      ? `Grade ${selectedStudent.profile.grade_level}`
+                      : "Not set"
+                  }
+                />
+                <InfoRow label="XP" value={selectedStudent.xpTotal.toLocaleString()} />
+                <InfoRow
+                  label="Last active"
+                  value={
+                    selectedStudent.lastActiveAt
+                      ? new Date(selectedStudent.lastActiveAt).toLocaleString()
+                      : "No sessions"
+                  }
+                />
+              </div>
+            </Section>
+          )}
+
           <Section title="Link student">
             <p className="mb-4 text-sm leading-6 text-muted-foreground">
               Enter the email of an existing student account. QIP Study verifies the account and
@@ -3575,6 +3720,27 @@ function ParentDashboardView(props: {
               />
             )}
           </Section>
+
+          <Section title="Tool usage">
+            {toolBreakdown.length ? (
+              <div className="space-y-3">
+                {toolBreakdown.slice(0, 6).map(([tool, count]) => (
+                  <div
+                    key={tool}
+                    className="flex items-center justify-between rounded-lg border border-border/60 bg-background/40 p-3 text-sm"
+                  >
+                    <span>{tool}</span>
+                    <Badge variant="outline">{count}</Badge>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <EmptyState
+                title="No tool usage yet"
+                body="Tool usage appears after linked students save sessions."
+              />
+            )}
+          </Section>
         </div>
 
         <div className="space-y-6">
@@ -3624,6 +3790,40 @@ function ParentDashboardView(props: {
               />
             )}
           </Section>
+
+          <div className="grid gap-6 xl:grid-cols-2">
+            <Section title="Subject activity">
+              {subjectBreakdown.length ? (
+                <div className="space-y-3">
+                  {subjectBreakdown.map(([subject, count]) => (
+                    <div
+                      key={subject}
+                      className="flex items-center justify-between rounded-lg border border-border/60 bg-background/40 p-3 text-sm"
+                    >
+                      <span className="capitalize">{formatToolName(subject)}</span>
+                      <Badge variant="outline">{count} sessions</Badge>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <EmptyState
+                  title="No subject data"
+                  body="Subject activity appears after saved student sessions."
+                />
+              )}
+            </Section>
+
+            <Section title="Follow-up summary">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <InfoRow label="Focus" value={focusLabel} />
+                <InfoRow label="XP" value={totalXp.toLocaleString()} />
+                <InfoRow label="Sessions" value={totalSessions} />
+                <InfoRow label="Minutes this week" value={minutesThisWeek} />
+                <InfoRow label="Quizzes" value={quizzesTaken} />
+                <InfoRow label="Tasks due" value={tasksDue} />
+              </div>
+            </Section>
+          </div>
 
           <div className="grid gap-6 xl:grid-cols-2">
             <Section title="Recent student activity">
@@ -5226,10 +5426,10 @@ function buildRecommendations(
       view: "writing_assistant" as ViewId,
     },
     {
-      icon: Lightbulb,
-      title: "Go deeper",
-      body: "Simplify a science concept, then turn it into a quiz.",
-      view: "science_explainer" as ViewId,
+      icon: Sparkles,
+      title: "Make flashcards",
+      body: "Turn your latest notes into a review deck.",
+      view: "flashcard_generator" as ViewId,
     },
     {
       icon: BarChart3,

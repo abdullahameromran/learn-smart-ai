@@ -159,6 +159,8 @@ export type LinkedStudentSummary = {
   sessionCount: number;
   xpTotal: number;
   minutesThisWeek: number;
+  sessionsThisWeek?: number;
+  quizzesTaken?: number;
   tasksDue: number;
   lastActiveAt: string | null;
   recentSessions: RecentSession[];
@@ -1020,6 +1022,26 @@ export async function linkStudentToParent(studentEmail: string): Promise<Profile
 export async function getLinkedStudentSummaries(parentId: string): Promise<LinkedStudentSummary[]> {
   if (!supabase) throw new Error("Supabase is not configured.");
 
+  const { data: functionData, error: functionError } = await supabase.functions.invoke<{
+    students: unknown[];
+  }>("parent-student-summary", { body: {} });
+  if (!functionError && Array.isArray(functionData?.students)) {
+    return functionData.students.map(normalizeLinkedStudentSummary);
+  }
+
+  if (functionError) {
+    console.warn("Parent summary function unavailable, trying RPC fallback.", functionError);
+  }
+
+  const { data: rpcData, error: rpcError } = await supabase.rpc("get_linked_student_summaries");
+  if (!rpcError && Array.isArray(rpcData)) {
+    return rpcData.map(normalizeLinkedStudentSummary);
+  }
+
+  if (rpcError) {
+    console.warn("Parent summary RPC unavailable, falling back to client queries.", rpcError);
+  }
+
   const { data: students, error } = await supabase
     .from("profiles")
     .select("*")
@@ -1069,7 +1091,10 @@ export async function getLinkedStudentSummaries(parentId: string): Promise<Linke
       return {
         profile,
         sessionCount: sessionResult.count ?? 0,
-        xpTotal: profile.xp_total ?? 0,
+        xpTotal: Math.max(
+          profile.xp_total ?? 0,
+          (sessionResult.data ?? []).reduce((sum, session) => sum + (session.xp_earned ?? 0), 0),
+        ),
         minutesThisWeek: (statsResult.data ?? []).reduce(
           (sum, row) => sum + (row.minutes_studied ?? 0),
           0,
@@ -1081,6 +1106,37 @@ export async function getLinkedStudentSummaries(parentId: string): Promise<Linke
       };
     }),
   );
+}
+
+function normalizeLinkedStudentSummary(value: unknown): LinkedStudentSummary {
+  const row = value as Partial<LinkedStudentSummary> & {
+    sessioncount?: number;
+    xptotal?: number;
+    minutesthisweek?: number;
+    tasksdue?: number;
+    lastactiveat?: string | null;
+    recentSessions?: RecentSession[];
+    recent_sessions?: RecentSession[];
+    upcomingTasks?: StudyTask[];
+    upcoming_tasks?: StudyTask[];
+    sessionsThisWeek?: number;
+    sessionsthisweek?: number;
+    quizzesTaken?: number;
+    quizzestaken?: number;
+  };
+
+  return {
+    profile: row.profile as Profile,
+    sessionCount: Number(row.sessionCount ?? row.sessioncount ?? 0),
+    xpTotal: Number(row.xpTotal ?? row.xptotal ?? row.profile?.xp_total ?? 0),
+    minutesThisWeek: Number(row.minutesThisWeek ?? row.minutesthisweek ?? 0),
+    sessionsThisWeek: Number(row.sessionsThisWeek ?? row.sessionsthisweek ?? 0),
+    quizzesTaken: Number(row.quizzesTaken ?? row.quizzestaken ?? 0),
+    tasksDue: Number(row.tasksDue ?? row.tasksdue ?? 0),
+    lastActiveAt: row.lastActiveAt ?? row.lastactiveat ?? null,
+    recentSessions: (row.recentSessions ?? row.recent_sessions ?? []) as RecentSession[],
+    upcomingTasks: (row.upcomingTasks ?? row.upcoming_tasks ?? []) as StudyTask[],
+  };
 }
 
 export async function awardEligibleBadges(userId: string): Promise<number> {
