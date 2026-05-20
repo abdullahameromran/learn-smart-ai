@@ -11,6 +11,20 @@ export type SubjectArea =
   | "art"
   | "other";
 
+export type AcademicLevel =
+  | "elementary_school"
+  | "middle_school"
+  | "high_school"
+  | "college_university"
+  | "certification_bootcamp";
+
+export type SubscriptionPlan =
+  | "free"
+  | "pro_student"
+  | "premium_ai_coach"
+  | "family"
+  | "enterprise";
+
 export type AiSessionType =
   | "homework_helper"
   | "quiz_generator"
@@ -46,6 +60,8 @@ export type Profile = {
   grade_level: number | null;
   school_name: string | null;
   timezone: string | null;
+  academic_level: AcademicLevel | null;
+  subscription_plan: SubscriptionPlan;
   xp_total: number;
   streak_days: number;
   onboarded: boolean;
@@ -821,7 +837,9 @@ export async function updateStudyTaskCompletion(taskId: string, completed: boole
 
 export async function updateProfile(
   userId: string,
-  values: Partial<Pick<Profile, "full_name" | "grade_level" | "school_name" | "timezone">>,
+  values: Partial<
+    Pick<Profile, "full_name" | "grade_level" | "school_name" | "timezone" | "academic_level">
+  >,
 ) {
   if (!supabase) throw new Error("Supabase is not configured.");
 

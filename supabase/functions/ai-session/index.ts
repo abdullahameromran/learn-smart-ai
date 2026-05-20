@@ -244,7 +244,23 @@ async function runOpenAI(system: string, messages: Array<{ role: string; content
 
 function buildSystemPrompt(type: string, metadata: Record<string, unknown>) {
   const base = SYSTEM_PROMPTS[type] ?? SYSTEM_PROMPTS.homework_helper;
-  return `${base}\n\nStudent context: ${JSON.stringify(metadata)}\nKeep responses safe, educational, and encouraging.`;
+  const academicLevel = String(
+    metadata.academic_level_label ?? metadata.academic_level ?? "High School",
+  );
+  const levelGuidance: Record<string, string> = {
+    elementary_school:
+      "Use very simple language, short steps, familiar examples, and encouragement. Avoid advanced jargon unless you define it.",
+    middle_school:
+      "Use clear explanations, guided practice, vocabulary support, and concrete examples.",
+    high_school:
+      "Use exam-ready reasoning, structured steps, practice checks, and subject vocabulary.",
+    college_university:
+      "Use deeper academic reasoning, discipline-specific terminology, evidence framing, citations guidance when relevant, and concise rigor.",
+    certification_bootcamp:
+      "Use practical, skills-based explanations, checklists, drills, technical examples, and career-ready framing.",
+  };
+  const guidance = levelGuidance[String(metadata.academic_level)] ?? levelGuidance.high_school;
+  return `${base}\n\nAcademic level: ${academicLevel}\nLevel adaptation: ${guidance}\nStudent context: ${JSON.stringify(metadata)}\nKeep responses safe, educational, and encouraging.`;
 }
 
 async function loadMessageHistory(supabase: ReturnType<typeof createClient>, sessionId: string) {

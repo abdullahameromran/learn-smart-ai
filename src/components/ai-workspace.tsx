@@ -8,6 +8,8 @@ import {
   CalendarDays,
   Check,
   ChevronRight,
+  CreditCard,
+  FileText,
   Flame,
   History,
   Home,
@@ -28,6 +30,7 @@ import {
   Sun,
   Trophy,
   User,
+  Users,
   Zap,
 } from "lucide-react";
 
@@ -52,11 +55,13 @@ import {
   supabase,
   updateProfile,
   updateStudyTaskCompletion,
+  type AcademicLevel,
   type AiSessionType,
   type DashboardData,
   type RecentSession,
   type SessionMessage,
   type StudyTask,
+  type SubscriptionPlan,
   type SubjectArea,
 } from "@/lib/supabase";
 
@@ -71,6 +76,10 @@ type ViewId =
   | "oral_practice"
   | "science_explainer"
   | "analytics"
+  | "saved_history"
+  | "parent_dashboard"
+  | "university_tools"
+  | "subscriptions"
   | "leaderboard"
   | "settings";
 
@@ -174,6 +183,10 @@ const navItems: Array<{
   { id: "oral_practice", label: "Oral coach", icon: Mic, phase2: true },
   { id: "science_explainer", label: "Science explainer", icon: Lightbulb, phase2: true },
   { id: "analytics", label: "Analytics", icon: BarChart3 },
+  { id: "saved_history", label: "Saved history", icon: History },
+  { id: "parent_dashboard", label: "Parent dashboard", icon: Users },
+  { id: "university_tools", label: "University tools", icon: FileText },
+  { id: "subscriptions", label: "Plans", icon: CreditCard },
   { id: "leaderboard", label: "Leaderboard", icon: Trophy },
   { id: "settings", label: "Settings", icon: Settings },
 ];
@@ -190,6 +203,78 @@ const toolCards = navItems.filter((item) =>
 );
 
 const subjectButtons: SubjectArea[] = ["math", "science", "english", "history"];
+
+const academicLevels: Array<{ value: AcademicLevel; label: string; note: string }> = [
+  {
+    value: "elementary_school",
+    label: "Elementary School",
+    note: "Simple language, examples, confidence building",
+  },
+  {
+    value: "middle_school",
+    label: "Middle School",
+    note: "Clear steps, vocabulary support, guided practice",
+  },
+  {
+    value: "high_school",
+    label: "High School",
+    note: "Exam-ready explanations and stronger reasoning",
+  },
+  {
+    value: "college_university",
+    label: "College / University",
+    note: "Academic depth, research framing, citations",
+  },
+  {
+    value: "certification_bootcamp",
+    label: "Certification / Bootcamp",
+    note: "Practical mastery, technical drills, career context",
+  },
+];
+
+const subscriptionPlans: Array<{
+  id: SubscriptionPlan;
+  name: string;
+  price: string;
+  description: string;
+  features: string[];
+}> = [
+  {
+    id: "free",
+    name: "Free",
+    price: "$0",
+    description: "Limited daily usage for trying the core tools.",
+    features: ["Homework help", "Basic history", "Starter XP"],
+  },
+  {
+    id: "pro_student",
+    name: "Pro Student",
+    price: "$9.99/mo",
+    description: "Core AI learning tools for independent learners.",
+    features: ["Higher AI usage", "Quiz and flashcard tools", "Study planner"],
+  },
+  {
+    id: "premium_ai_coach",
+    name: "Premium AI Coach",
+    price: "$19.99/mo",
+    description: "Advanced coaching, analytics, and academic support.",
+    features: ["Deeper analytics", "University tools", "Priority AI coaching"],
+  },
+  {
+    id: "family",
+    name: "Family Plan",
+    price: "$29.99/mo",
+    description: "Up to 5 student accounts with parent visibility.",
+    features: ["Parent dashboard", "Student progress reports", "Family activity"],
+  },
+  {
+    id: "enterprise",
+    name: "Enterprise",
+    price: "Custom",
+    description: "School, university, academy, and tutoring center licensing.",
+    features: ["Teacher dashboards", "Classrooms", "Institution analytics"],
+  },
+];
 
 export function AIWorkspace() {
   const [session, setSession] = useState<Session | null>(null);
@@ -216,6 +301,8 @@ export function AIWorkspace() {
   const studentName = dashboard?.profile?.full_name || session?.user.email || "Student";
   const initials = getInitials(studentName);
   const grade = dashboard?.profile?.grade_level ?? null;
+  const academicLevel = dashboard?.profile?.academic_level ?? academicLevelFromGrade(grade);
+  const subscriptionPlan = dashboard?.profile?.subscription_plan ?? "free";
   const totalXp = Math.max(dashboard?.profile?.xp_total ?? 0, dashboard?.sessionXpTotal ?? 0);
   const streak = Math.max(dashboard?.profile?.streak_days ?? 0, dashboard?.sessionStreakDays ?? 0);
 
@@ -367,6 +454,9 @@ export function AIWorkspace() {
         session_id: shouldContinueSession(type) ? sessionId : undefined,
         metadata: {
           grade: grade ?? 10,
+          academic_level: academicLevel,
+          academic_level_label: formatAcademicLevel(academicLevel),
+          subscription_plan: subscriptionPlan,
           difficulty: "medium",
           ...metadataOverride,
         },
@@ -573,7 +663,9 @@ export function AIWorkspace() {
             {activeView === "dashboard" && (
               <DashboardOverview
                 dashboard={visibleDashboard}
+                academicLevel={academicLevel}
                 grade={grade}
+                subscriptionPlan={subscriptionPlan}
                 streak={streak}
                 studentName={studentName}
                 totalXp={totalXp}
@@ -702,6 +794,29 @@ export function AIWorkspace() {
             {activeView === "analytics" && (
               <AnalyticsView weekTotals={weekTotals} dashboard={visibleDashboard} />
             )}
+            {activeView === "saved_history" && (
+              <SavedHistoryView
+                dashboard={visibleDashboard}
+                onOpenHistory={openSessionHistory}
+                onSelectView={setActiveView}
+              />
+            )}
+            {activeView === "parent_dashboard" && (
+              <ParentDashboardView dashboard={visibleDashboard} studentName={studentName} />
+            )}
+            {activeView === "university_tools" && (
+              <UniversityToolsView
+                isBusy={isBusy}
+                prompt={prompt}
+                response={response}
+                status={status}
+                onAsk={(nextPrompt, metadata) =>
+                  handleAsk("writing_assistant", nextPrompt, metadata)
+                }
+                onPromptChange={setPrompt}
+              />
+            )}
+            {activeView === "subscriptions" && <SubscriptionsView currentPlan={subscriptionPlan} />}
             {activeView === "leaderboard" && (
               <LeaderboardPanel
                 rows={visibleDashboard?.leaderboard ?? []}
@@ -728,19 +843,22 @@ export function DashboardPage() {
 
 function DashboardOverview(props: {
   dashboard: DashboardData | null;
+  academicLevel: AcademicLevel;
   grade: number | null;
+  subscriptionPlan: SubscriptionPlan;
   streak: number;
   studentName: string;
   totalXp: number;
   weekTotals: { xp: number; minutes: number; sessions: number; quizzes: number };
   onSelectView: (view: ViewId) => void;
 }) {
-  const recent = (props.dashboard?.recentSessions ?? []).map((item) => [
-    item.title ?? formatToolName(item.type),
-    item.subject ?? formatToolName(item.type),
-    new Date(item.created_at).toLocaleDateString(),
-    `+${item.xp_earned} XP`,
-  ]);
+  const recent = (props.dashboard?.recentSessions ?? []).map((item, index) => ({
+    key: `${item.id}-${item.type}-${item.created_at}-${index}`,
+    title: item.title ?? formatToolName(item.type),
+    meta: item.subject ?? formatToolName(item.type),
+    time: new Date(item.created_at).toLocaleDateString(),
+    xp: `+${item.xp_earned} XP`,
+  }));
   const quizScores = (props.dashboard?.weekStats ?? [])
     .map((item) => item.avg_quiz_score)
     .filter((score): score is number => score !== null);
@@ -771,7 +889,8 @@ function DashboardOverview(props: {
               </h2>
               <p className="mt-2 text-muted-foreground">
                 You have {dueTasks.length} tasks due today and {props.dashboard?.cardsDueCount ?? 0}{" "}
-                flashcards to review.
+                flashcards to review. AI responses are tuned for{" "}
+                {formatAcademicLevel(props.academicLevel).toLowerCase()}.
               </p>
             </div>
             <div className="rounded-lg bg-primary px-4 py-3 text-primary-foreground">
@@ -869,18 +988,18 @@ function DashboardOverview(props: {
         <Section title="Recent activity">
           {recent.length ? (
             <div className="space-y-2">
-              {recent.map(([title, meta, time, xp]) => (
+              {recent.map((item) => (
                 <div
-                  key={`${title}-${time}`}
+                  key={item.key}
                   className="flex items-center justify-between gap-4 rounded-lg border border-border/60 bg-background/40 p-3"
                 >
                   <div>
-                    <div className="break-words font-medium">{title}</div>
+                    <div className="break-words font-medium">{item.title}</div>
                     <div className="text-sm text-muted-foreground">
-                      {meta} - {time}
+                      {item.meta} - {item.time}
                     </div>
                   </div>
-                  <Badge variant="outline">{xp}</Badge>
+                  <Badge variant="outline">{item.xp}</Badge>
                 </div>
               ))}
             </div>
@@ -898,6 +1017,8 @@ function DashboardOverview(props: {
         <Section title="Profile">
           <InfoRow label="Name" value={props.studentName} />
           <InfoRow label="Grade" value={props.grade ? `Grade ${props.grade}` : "Not set"} />
+          <InfoRow label="Academic level" value={formatAcademicLevel(props.academicLevel)} />
+          <InfoRow label="Plan" value={formatSubscriptionPlan(props.subscriptionPlan)} />
           <InfoRow label="Sessions this month" value={props.dashboard?.monthSessionCount ?? 0} />
         </Section>
       </div>
@@ -2504,6 +2625,281 @@ function AnalyticsView(props: {
   );
 }
 
+function SavedHistoryView(props: {
+  dashboard: DashboardData | null;
+  onOpenHistory: (session: RecentSession) => void;
+  onSelectView: (view: ViewId) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [toolFilter, setToolFilter] = useState("all");
+  const sessions = props.dashboard?.recentSessions ?? [];
+  const toolOptions = Array.from(
+    new Set(sessions.map((session) => viewForSessionType(session.type))),
+  );
+  const filteredSessions = sessions.filter((session) => {
+    const matchesTool = toolFilter === "all" || viewForSessionType(session.type) === toolFilter;
+    const haystack =
+      `${session.title ?? ""} ${session.type} ${session.subject ?? ""}`.toLowerCase();
+    return matchesTool && haystack.includes(query.toLowerCase());
+  });
+
+  return (
+    <div className="grid gap-6 xl:grid-cols-[320px_1fr]">
+      <Section title="Filters">
+        <div className="space-y-4">
+          <Field label="Search history" value={query} onChange={setQuery} />
+          <div>
+            <Label>Tool</Label>
+            <div className="mt-3 grid gap-2">
+              {["all", ...toolOptions].map((tool) => (
+                <button
+                  key={tool}
+                  type="button"
+                  onClick={() => setToolFilter(tool)}
+                  className={`rounded-lg border px-3 py-2 text-left text-sm capitalize ${
+                    toolFilter === tool ? "border-primary bg-primary/10" : "border-border/60"
+                  }`}
+                >
+                  {tool === "all" ? "All tools" : formatToolName(tool)}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </Section>
+      <Section title="Saved outputs">
+        {filteredSessions.length ? (
+          <div className="space-y-3">
+            {filteredSessions.map((session) => (
+              <button
+                key={`${session.id}-${session.created_at}`}
+                type="button"
+                onClick={() => props.onOpenHistory(session)}
+                className="block w-full rounded-lg border border-border/60 bg-background/40 p-4 text-left transition hover:border-primary/50 hover:bg-primary/5"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="font-medium">
+                      {session.title || formatToolName(session.type)}
+                    </div>
+                    <div className="mt-1 text-sm text-muted-foreground">
+                      {formatToolName(viewForSessionType(session.type))} -{" "}
+                      {session.subject ? formatToolName(session.subject) : "General"} -{" "}
+                      {new Date(session.created_at).toLocaleDateString()}
+                    </div>
+                  </div>
+                  <Badge variant="outline">+{session.xp_earned} XP</Badge>
+                </div>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <EmptyState
+            title="No matching history"
+            body="Generated outputs will be searchable by tool, date, subject, and title."
+          />
+        )}
+      </Section>
+    </div>
+  );
+}
+
+function ParentDashboardView(props: { dashboard: DashboardData | null; studentName: string }) {
+  const sessions = props.dashboard?.recentSessions ?? [];
+  const weekStats = props.dashboard?.weekStats ?? [];
+  const weakSubjects = Object.entries(
+    sessions.reduce<Record<string, number>>((totals, session) => {
+      const subject = session.subject ?? "other";
+      totals[subject] = (totals[subject] ?? 0) + 1;
+      return totals;
+    }, {}),
+  )
+    .sort((left, right) => left[1] - right[1])
+    .slice(0, 3);
+
+  return (
+    <div className="grid gap-6 lg:grid-cols-3">
+      <Section title="Student progress">
+        <InfoRow label="Student" value={props.studentName} />
+        <InfoRow label="Total sessions" value={sessions.length} />
+        <InfoRow
+          label="Study minutes this week"
+          value={weekStats.reduce((sum, row) => sum + row.minutes_studied, 0)}
+        />
+        <InfoRow
+          label="Tasks due"
+          value={props.dashboard?.todayTasks.filter((task) => !task.completed).length ?? 0}
+        />
+      </Section>
+      <Section title="Parent summary">
+        <p className="text-sm leading-7 text-muted-foreground">
+          Version 1 parent mode gives guardians a quick view of activity, study consistency, saved
+          work, and upcoming tasks. Family linking and multi-student switching are prepared as the
+          next backend step.
+        </p>
+        <div className="mt-5 grid gap-2">
+          <Badge variant="outline">Activity monitoring</Badge>
+          <Badge variant="outline">Progress reports</Badge>
+          <Badge variant="outline">Family plan ready</Badge>
+        </div>
+      </Section>
+      <Section title="Areas to watch">
+        {weakSubjects.length ? (
+          <div className="space-y-3">
+            {weakSubjects.map(([subject, count]) => (
+              <div key={subject} className="flex items-center justify-between text-sm">
+                <span className="capitalize text-muted-foreground">{formatToolName(subject)}</span>
+                <span>{count} sessions</span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <EmptyState
+            title="No activity yet"
+            body="Weak-area signals appear after saved sessions."
+          />
+        )}
+      </Section>
+    </div>
+  );
+}
+
+function UniversityToolsView(props: {
+  isBusy: boolean;
+  prompt: string;
+  response: string;
+  status: string;
+  onAsk: (prompt: string, metadata: Record<string, unknown>) => void;
+  onPromptChange: (value: string) => void;
+}) {
+  const tools = [
+    [
+      "Research paper assistant",
+      "research_paper",
+      "Improve thesis, argument flow, evidence, and academic structure.",
+    ],
+    [
+      "APA / MLA citation support",
+      "citation_support",
+      "Format references and in-text citation guidance.",
+    ],
+    [
+      "Study material summarizer",
+      "material_summary",
+      "Summarize notes into key ideas, definitions, and exam points.",
+    ],
+    [
+      "Presentation preparation",
+      "presentation_prep",
+      "Create outline, speaker notes, and practice prompts.",
+    ],
+    [
+      "University exam prep",
+      "university_exam_prep",
+      "Build review plans, practice questions, and weak-area drills.",
+    ],
+    [
+      "Technical subject assistance",
+      "technical_subject",
+      "Explain CS, engineering, data, and technical concepts.",
+    ],
+  ];
+
+  function submit(tool: (typeof tools)[number]) {
+    props.onAsk(
+      `${tool[0]}:\n${props.prompt.trim()}\n\nProvide university-level academic support with clear structure.`,
+      {
+        document_type: tool[1],
+        title: tool[0],
+        academic_level: "college_university",
+      },
+    );
+  }
+
+  return (
+    <div className="grid gap-6 xl:grid-cols-[360px_1fr]">
+      <Section title="University tools">
+        <Textarea
+          value={props.prompt}
+          onChange={(event) => props.onPromptChange(event.target.value)}
+          placeholder="Paste research notes, essay draft, citation list, exam topics, or presentation brief..."
+          className="min-h-40"
+        />
+        <div className="mt-4 grid gap-2">
+          {tools.map((tool) => (
+            <Button
+              key={tool[1]}
+              variant="outline"
+              disabled={props.isBusy || !props.prompt.trim()}
+              onClick={() => submit(tool)}
+              className="justify-start"
+            >
+              <FileText className="mr-2 h-4 w-4" />
+              {tool[0]}
+            </Button>
+          ))}
+        </div>
+        {props.status && <p className="mt-4 text-sm text-muted-foreground">{props.status}</p>}
+      </Section>
+      <Section title="Academic output">
+        {props.response ? (
+          <FormattedAIResponse text={props.response} />
+        ) : (
+          <EmptyState
+            title="No university output yet"
+            body="Choose a university tool after adding your material."
+          />
+        )}
+      </Section>
+    </div>
+  );
+}
+
+function SubscriptionsView(props: { currentPlan: SubscriptionPlan }) {
+  return (
+    <div className="space-y-6">
+      <Section title="Subscription plans">
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
+          {subscriptionPlans.map((plan) => (
+            <div
+              key={plan.id}
+              className={`rounded-lg border p-4 ${
+                props.currentPlan === plan.id
+                  ? "border-primary bg-primary/10"
+                  : "border-border/60 bg-background/40"
+              }`}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <div className="font-semibold">{plan.name}</div>
+                  <div className="mt-1 text-2xl font-semibold">{plan.price}</div>
+                </div>
+                {props.currentPlan === plan.id && <Badge>Current</Badge>}
+              </div>
+              <p className="mt-3 text-sm text-muted-foreground">{plan.description}</p>
+              <div className="mt-4 space-y-2">
+                {plan.features.map((feature) => (
+                  <div key={feature} className="flex gap-2 text-sm">
+                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                    <span>{feature}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </Section>
+      <Section title="Billing readiness">
+        <p className="text-sm leading-7 text-muted-foreground">
+          The Version 1 product surface is ready for Stripe checkout and usage limits. The remaining
+          backend work is adding Stripe customers, checkout sessions, webhooks, and daily AI quota
+          enforcement before launch.
+        </p>
+      </Section>
+    </div>
+  );
+}
+
 function SettingsView(props: {
   session: Session;
   dashboard: DashboardData | null;
@@ -2512,6 +2908,9 @@ function SettingsView(props: {
   const profile = props.dashboard?.profile;
   const [name, setName] = useState(profile?.full_name ?? "");
   const [grade, setGrade] = useState(profile?.grade_level ? String(profile.grade_level) : "");
+  const [academicLevel, setAcademicLevel] = useState<AcademicLevel>(
+    profile?.academic_level ?? academicLevelFromGrade(profile?.grade_level ?? null),
+  );
   const [school, setSchool] = useState(profile?.school_name ?? "");
   const [timezone, setTimezone] = useState(profile?.timezone ?? "UTC");
   const [settingsStatus, setSettingsStatus] = useState("");
@@ -2520,9 +2919,18 @@ function SettingsView(props: {
   useEffect(() => {
     setName(profile?.full_name ?? "");
     setGrade(profile?.grade_level ? String(profile.grade_level) : "");
+    setAcademicLevel(
+      profile?.academic_level ?? academicLevelFromGrade(profile?.grade_level ?? null),
+    );
     setSchool(profile?.school_name ?? "");
     setTimezone(profile?.timezone ?? "UTC");
-  }, [profile?.full_name, profile?.grade_level, profile?.school_name, profile?.timezone]);
+  }, [
+    profile?.academic_level,
+    profile?.full_name,
+    profile?.grade_level,
+    profile?.school_name,
+    profile?.timezone,
+  ]);
 
   async function saveSettings() {
     setIsSaving(true);
@@ -2531,6 +2939,7 @@ function SettingsView(props: {
       await updateProfile(props.session.user.id, {
         full_name: name.trim() || null,
         grade_level: grade ? Number(grade) : null,
+        academic_level: academicLevel,
         school_name: school.trim() || null,
         timezone: timezone.trim() || "UTC",
       });
@@ -2551,7 +2960,28 @@ function SettingsView(props: {
         <Field label="Grade" type="number" value={grade} onChange={setGrade} />
         <Field label="School" value={school} onChange={setSchool} />
         <Field label="Timezone" value={timezone} onChange={setTimezone} />
-        <InfoRow label="Plan" value="Free" />
+        <InfoRow
+          label="Plan"
+          value={formatSubscriptionPlan(profile?.subscription_plan ?? "free")}
+        />
+      </div>
+      <div className="mt-5">
+        <Label>Academic level</Label>
+        <div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {academicLevels.map((level) => (
+            <button
+              key={level.value}
+              type="button"
+              onClick={() => setAcademicLevel(level.value)}
+              className={`rounded-lg border p-3 text-left transition hover:border-primary/50 hover:bg-primary/5 ${
+                academicLevel === level.value ? "border-primary bg-primary/10" : "border-border/60"
+              }`}
+            >
+              <div className="font-medium">{level.label}</div>
+              <p className="mt-1 text-sm text-muted-foreground">{level.note}</p>
+            </button>
+          ))}
+        </div>
       </div>
       <Button className="mt-5" onClick={saveSettings} disabled={isSaving}>
         {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
@@ -2600,10 +3030,10 @@ function SignedOutWorkspace(props: {
           >
             <Sparkles className="mr-1.5 h-3 w-3" /> {APP_NAME}
           </Badge>
-          <h1 className="font-display text-5xl font-semibold">Start learning smarter today</h1>
+          <h1 className="font-display text-5xl font-semibold">From first grade to graduation</h1>
           <p className="mt-4 max-w-md text-lg text-muted-foreground">
-            Homework help, quizzes, flashcards, study planning, and progress tracking in one clean
-            student workspace.
+            Homework help, quizzes, flashcards, writing support, study planning, university tools,
+            and progress tracking in one connected learning workspace.
           </p>
           <div className="mt-8 grid max-w-md gap-3 sm:grid-cols-3">
             <MiniFeature icon={BookOpen} label="Homework" />
@@ -3165,6 +3595,22 @@ function toolDescription(id: ViewId) {
 
 function formatToolName(type: string) {
   return type.replaceAll("_", " ");
+}
+
+function academicLevelFromGrade(grade: number | null): AcademicLevel {
+  if (!grade) return "high_school";
+  if (grade <= 5) return "elementary_school";
+  if (grade <= 8) return "middle_school";
+  if (grade <= 13) return "high_school";
+  return "college_university";
+}
+
+function formatAcademicLevel(level: AcademicLevel) {
+  return academicLevels.find((item) => item.value === level)?.label ?? "High School";
+}
+
+function formatSubscriptionPlan(plan: SubscriptionPlan) {
+  return subscriptionPlans.find((item) => item.id === plan)?.name ?? "Free";
 }
 
 function toolHistory(dashboard: DashboardData | null, type: AiSessionType) {

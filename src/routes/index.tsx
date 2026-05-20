@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 
 import heroImg from "@/assets/hero.jpg";
-import { APP_NAME, BrandLogo } from "@/components/brand";
+import { APP_NAME, BRAND_TAGLINE, QIP_EXPERT_URL, BrandLogo } from "@/components/brand";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -32,10 +32,10 @@ export const Route = createFileRoute("/")({
   component: Landing,
   head: () => ({
     meta: [
-      { title: `${APP_NAME} - AI Study OS for Ambitious Students` },
+      { title: `${APP_NAME} - ${BRAND_TAGLINE}` },
       {
         name: "description",
-        content: `${APP_NAME} is a premium AI study workspace with homework help, quizzes, writing feedback, flashcards, oral practice, analytics, and study planning.`,
+        content: `${APP_NAME} is an AI-powered learning ecosystem for students from elementary school through university graduation.`,
       },
     ],
   }),
@@ -192,25 +192,28 @@ function Landing() {
             <div className="max-w-4xl">
               <Badge className="learnly-reveal mb-6 border border-primary/30 bg-primary/15 px-4 py-2 text-primary hover:bg-primary/15">
                 <Zap className="mr-2 h-4 w-4" />
-                The AI study OS built for momentum
+                {BRAND_TAGLINE}
               </Badge>
               <h1 className="learnly-reveal text-balance text-5xl font-semibold leading-none text-white md:text-7xl lg:text-8xl">
-                Study like the future already chose you.
+                AI-powered learning for every stage.
               </h1>
               <p className="learnly-reveal mt-6 max-w-2xl text-lg leading-8 text-white/72 md:text-xl">
-                {APP_NAME} turns homework, quizzes, essays, flashcards, planning, and progress into
-                one premium AI workspace students actually want to open every day.
+                {APP_NAME} supports elementary, middle school, high school, university,
+                certification, and bootcamp learners with AI tools, progress tracking, and
+                parent-ready visibility.
               </p>
               <div className="learnly-reveal mt-9 flex flex-wrap gap-4">
                 <MagneticLink to="/dashboard" primary>
                   {isSignedIn ? "Enter your dashboard" : "Start learning free"}
                 </MagneticLink>
                 <a
-                  href="#solution"
+                  href={QIP_EXPERT_URL}
+                  target="_blank"
+                  rel="noreferrer"
                   className="group inline-flex h-12 items-center justify-center rounded-xl border border-white/15 bg-white/10 px-6 text-sm font-medium text-white backdrop-blur-xl transition hover:-translate-y-0.5 hover:bg-white/15"
                 >
                   <Play className="mr-2 h-4 w-4" />
-                  See the experience
+                  Explore QIP Expert
                 </a>
               </div>
             </div>
@@ -218,8 +221,8 @@ function Landing() {
             <div className="learnly-reveal rounded-3xl border border-white/15 bg-white/10 p-5 shadow-2xl backdrop-blur-2xl">
               <div className="mb-5 flex items-center justify-between">
                 <div>
-                  <div className="text-sm text-white/60">Live student cockpit</div>
-                  <div className="text-2xl font-semibold text-white">Grade 10 sprint</div>
+                  <div className="text-sm text-white/60">Live learner cockpit</div>
+                  <div className="text-2xl font-semibold text-white">High school sprint</div>
                 </div>
                 <Badge className="bg-accent text-accent-foreground hover:bg-accent">Active</Badge>
               </div>
@@ -407,9 +410,9 @@ function Landing() {
             ))}
           </div>
           <blockquote className="text-balance text-3xl font-semibold leading-tight md:text-5xl">
-            "It feels like having a private tutor, productivity coach, and study game in one place."
+            "It feels like one learning platform that grows with the student every year."
           </blockquote>
-          <div className="mt-7 text-muted-foreground">Sara Ahmed, Grade 10</div>
+          <div className="mt-7 text-muted-foreground">Sara Ahmed, High School Learner</div>
         </section>
 
         <section className="px-6 pb-24">

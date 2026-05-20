@@ -8,7 +8,7 @@ import {
   Scripts,
 } from "@tanstack/react-router";
 
-import { APP_NAME } from "@/components/brand";
+import { APP_NAME, BRAND_TAGLINE } from "@/components/brand";
 import appCss from "../styles.css?url";
 
 function NotFoundComponent() {
@@ -73,17 +73,17 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: `${APP_NAME} - AI Tutor for the Next Generation of Learners` },
+      { title: `${APP_NAME} - ${BRAND_TAGLINE}` },
       {
         name: "description",
-        content: `${APP_NAME} is the AI study companion built for ambitious students. Homework help, smart quizzes, writing feedback, flashcards and study plans - all in one place.`,
+        content: `${APP_NAME} is the AI-powered learning platform for elementary school, high school, university, certification, and bootcamp learners.`,
       },
       { name: "author", content: APP_NAME },
-      { property: "og:title", content: `${APP_NAME} - AI Tutor for Ambitious Students` },
+      { property: "og:title", content: `${APP_NAME} - ${BRAND_TAGLINE}` },
       {
         property: "og:description",
         content:
-          "Personalized AI tutoring across every subject. Built for students, loved by parents.",
+          "Personalized AI learning tools, study planning, analytics, and parent-ready progress tracking.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },

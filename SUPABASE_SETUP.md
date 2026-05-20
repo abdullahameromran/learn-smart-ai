@@ -1,6 +1,6 @@
 # Supabase setup
 
-This repo now has the frontend client, SQL migrations, and the `ai-session` Edge Function wired for the Lumen MVP.
+This repo has the frontend client, SQL migrations, and the `ai-session` Edge Function wired for the QIP Study MVP.
 
 ## 1. Frontend environment
 
