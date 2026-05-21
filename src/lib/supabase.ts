@@ -63,6 +63,7 @@ export type Profile = {
   timezone: string | null;
   academic_level: AcademicLevel | null;
   subscription_plan: SubscriptionPlan;
+  daily_ai_limit: number;
   xp_total: number;
   streak_days: number;
   onboarded: boolean;
@@ -147,6 +148,7 @@ export type DashboardData = {
   sessionXpTotal: number;
   sessionStreakDays: number;
   monthSessionCount: number;
+  todaySessionCount: number;
   deckCount: number;
   badgeCount: number;
   cardsDueCount: number;
@@ -611,6 +613,9 @@ export async function getDashboardData(userId: string): Promise<DashboardData> {
 
   const today = new Date();
   const todayIso = today.toISOString().slice(0, 10);
+  const dayStart = new Date(today);
+  dayStart.setHours(0, 0, 0, 0);
+  const dayStartIso = dayStart.toISOString();
   const weekStart = new Date(today);
   weekStart.setDate(today.getDate() - 6);
   const weekStartIso = weekStart.toISOString().slice(0, 10);
@@ -622,6 +627,7 @@ export async function getDashboardData(userId: string): Promise<DashboardData> {
     tasksResult,
     statsResult,
     xpSummaryResult,
+    todayCountResult,
     monthCountResult,
     deckCountResult,
     cardsDueCountResult,
@@ -662,6 +668,11 @@ export async function getDashboardData(userId: string): Promise<DashboardData> {
       .select("xp_earned,created_at")
       .eq("user_id", userId)
       .order("created_at", { ascending: false }),
+    supabase
+      .from("ai_sessions")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", userId)
+      .gte("created_at", dayStartIso),
     supabase
       .from("ai_sessions")
       .select("id", { count: "exact", head: true })
@@ -724,6 +735,7 @@ export async function getDashboardData(userId: string): Promise<DashboardData> {
     ["study_tasks", tasksResult.error],
     ["daily_stats", statsResult.error],
     ["xp_summary", xpSummaryResult.error],
+    ["today_session_count", todayCountResult.error],
     ["month_session_count", monthCountResult.error],
     ["flashcard_decks_count", deckCountResult.error],
     ["cards_due_today", cardsDueCountResult.error],
@@ -857,6 +869,7 @@ export async function getDashboardData(userId: string): Promise<DashboardData> {
     sessionXpTotal,
     sessionStreakDays: calculateSessionStreak(xpRows.map((row) => row.created_at)),
     monthSessionCount: monthCountResult.count ?? 0,
+    todaySessionCount: todayCountResult.count ?? 0,
     deckCount: deckCountResult.count ?? 0,
     badgeCount: badgeCountResult.count ?? 0,
     cardsDueCount: cardsDueCountResult.count ?? 0,

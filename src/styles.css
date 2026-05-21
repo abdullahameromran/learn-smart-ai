@@ -229,6 +229,38 @@
 }
 
 @layer utilities {
+  .qip-app {
+    font-size: 18px;
+    line-height: 1.6;
+  }
+
+  .qip-app .text-xs {
+    font-size: 0.95rem;
+    line-height: 1.45rem;
+  }
+
+  .qip-app .text-sm {
+    font-size: 1.0625rem;
+    line-height: 1.75rem;
+  }
+
+  .qip-app .text-base {
+    font-size: 1.125rem;
+    line-height: 1.85rem;
+  }
+
+  .qip-app button,
+  .qip-app input,
+  .qip-app select,
+  .qip-app textarea {
+    font-size: 1.0625rem;
+  }
+
+  .qip-app section h2,
+  .qip-app section h3 {
+    line-height: 1.18;
+  }
+
   .learnly-hero {
     background-position: center;
     background-size: cover;

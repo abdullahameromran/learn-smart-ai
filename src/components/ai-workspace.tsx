@@ -13,7 +13,6 @@ import {
   FileText,
   Flame,
   History,
-  Home,
   Keyboard,
   Languages,
   LayoutDashboard,
@@ -27,7 +26,6 @@ import {
   Plus,
   Send,
   Settings,
-  ShieldCheck,
   Sigma,
   Sparkles,
   Star,
@@ -97,6 +95,7 @@ import {
 
 type ViewId =
   | "dashboard"
+  | "tools"
   | "homework_helper"
   | "quiz_generator"
   | "writing_assistant"
@@ -112,10 +111,12 @@ type ViewId =
   | "university_tools"
   | "subscriptions"
   | "leaderboard"
+  | "contact"
   | "settings";
 
 const viewSlugs: Record<ViewId, string> = {
   dashboard: "dashboard",
+  tools: "tools",
   homework_helper: "homework-helper",
   quiz_generator: "quiz-generator",
   writing_assistant: "writing-assistant",
@@ -129,8 +130,9 @@ const viewSlugs: Record<ViewId, string> = {
   parent_dashboard: "parent-dashboard",
   admin_dashboard: "admin-dashboard",
   university_tools: "university-tools",
-  subscriptions: "plans",
+  subscriptions: "pricing",
   leaderboard: "leaderboard",
+  contact: "contact",
   settings: "settings",
 };
 
@@ -157,6 +159,14 @@ const navigationShortcuts: Array<ShortcutItem & { view: ViewId; sequenceKey: str
     sequenceKey: "h",
   },
   {
+    id: "nav-tools",
+    group: "Navigation",
+    label: "Go to Tools",
+    keys: ["G", "T"],
+    view: "tools",
+    sequenceKey: "t",
+  },
+  {
     id: "nav-homework",
     group: "Navigation",
     label: "Go to Homework Helper",
@@ -176,9 +186,9 @@ const navigationShortcuts: Array<ShortcutItem & { view: ViewId; sequenceKey: str
     id: "nav-writing",
     group: "Navigation",
     label: "Go to Writing Assistant",
-    keys: ["G", "T"],
+    keys: ["G", "I"],
     view: "writing_assistant",
-    sequenceKey: "t",
+    sequenceKey: "i",
   },
   {
     id: "nav-math",
@@ -268,6 +278,14 @@ const navigationShortcuts: Array<ShortcutItem & { view: ViewId; sequenceKey: str
     view: "settings",
     sequenceKey: "e",
   },
+  {
+    id: "nav-contact",
+    group: "Navigation",
+    label: "Go to Contact",
+    keys: ["G", "C"],
+    view: "contact",
+    sequenceKey: "c",
+  },
 ];
 
 function viewPath(view: ViewId) {
@@ -288,6 +306,7 @@ function isEditableTarget(target: EventTarget | null) {
 function viewFromSlug(slug?: string): ViewId | null {
   if (!slug || slug === "dashboard") return "dashboard";
   const normalized = slug.replace(/_/g, "-").toLowerCase();
+  if (normalized === "plans") return "subscriptions";
   return viewBySlug.get(normalized) ?? viewBySlug.get(normalized.replace(/s$/, "")) ?? null;
 }
 
@@ -396,6 +415,7 @@ const navItems: Array<{
   disabled?: boolean;
 }> = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { id: "tools", label: "Tools", icon: Sparkles },
   { id: "homework_helper", label: "Homework helper", icon: BookOpen },
   { id: "quiz_generator", label: "Quiz generator", icon: Brain },
   { id: "writing_assistant", label: "Writing assistant", icon: PenLine },
@@ -411,13 +431,14 @@ const navItems: Array<{
     disabled: true,
   },
   { id: "analytics", label: "Analytics", icon: BarChart3 },
-  { id: "saved_history", label: "Saved history", icon: History },
+  { id: "saved_history", label: "History", icon: History },
   { id: "parent_dashboard", label: "Parent dashboard", icon: Users },
   { id: "admin_dashboard", label: "Admin dashboard", icon: User },
   { id: "university_tools", label: "University tools", icon: FileText },
-  { id: "subscriptions", label: "Plans", icon: CreditCard },
+  { id: "subscriptions", label: "Subscription", icon: CreditCard },
   { id: "leaderboard", label: "Leaderboard", icon: Trophy },
-  { id: "settings", label: "Settings", icon: Settings },
+  { id: "contact", label: "Contact Us", icon: Send },
+  { id: "settings", label: "Profile", icon: Settings },
 ];
 
 const toolCards = navItems.filter((item) =>
@@ -430,6 +451,76 @@ const toolCards = navItems.filter((item) =>
     "study_planner",
   ].includes(item.id),
 );
+
+const toolGroups: Array<{
+  id: string;
+  title: string;
+  tagline: string;
+  icon: React.ComponentType<{ className?: string }>;
+  tools: Array<{ view: ViewId; description: string; color: string }>;
+}> = [
+  {
+    id: "learning",
+    title: "Learning Tools",
+    tagline: "Study smarter",
+    icon: BookOpen,
+    tools: [
+      {
+        view: "homework_helper",
+        description: "Ask a question and get a clear step-by-step explanation.",
+        color: "bg-blue-100 text-blue-700",
+      },
+      {
+        view: "quiz_generator",
+        description: "Turn a topic, note, or file into practice questions.",
+        color: "bg-emerald-100 text-emerald-700",
+      },
+      {
+        view: "writing_assistant",
+        description: "Improve grammar, structure, clarity, and academic writing.",
+        color: "bg-violet-100 text-violet-700",
+      },
+      {
+        view: "math_solver",
+        description: "Solve math problems with readable steps.",
+        color: "bg-orange-100 text-orange-700",
+      },
+      {
+        view: "flashcard_generator",
+        description: "Create flashcards from notes or uploaded material.",
+        color: "bg-pink-100 text-pink-700",
+      },
+    ],
+  },
+  {
+    id: "planning",
+    title: "Planning & Progress",
+    tagline: "Stay on track",
+    icon: CalendarDays,
+    tools: [
+      {
+        view: "study_planner",
+        description: "Build a simple study plan for exams and weekly goals.",
+        color: "bg-cyan-100 text-cyan-700",
+      },
+      {
+        view: "analytics",
+        description: "Review progress, study time, and weak areas.",
+        color: "bg-slate-100 text-slate-700",
+      },
+      {
+        view: "saved_history",
+        description: "Open past AI outputs and saved study sessions.",
+        color: "bg-amber-100 text-amber-700",
+      },
+      {
+        view: "university_tools",
+        description: "Research, citations, summaries, and presentation support.",
+        color: "bg-indigo-100 text-indigo-700",
+      },
+    ],
+  },
+];
 
 const subjectButtons: SubjectArea[] = ["math", "science", "english", "history"];
 
@@ -778,22 +869,13 @@ export function AIWorkspace(props: { initialView?: ViewId } = {}) {
   const studentName = dashboard?.profile?.full_name || session?.user.email || "Student";
   const isParent = dashboard?.profile?.role === "parent";
   const isAdmin = dashboard?.profile?.role === "admin";
+  const canUseShortcuts = isAdmin;
   const initials = getInitials(studentName);
   const grade = dashboard?.profile?.grade_level ?? null;
   const academicLevel = dashboard?.profile?.academic_level ?? academicLevelFromGrade(grade);
   const subscriptionPlan = dashboard?.profile?.subscription_plan ?? "free";
   const totalXp = Math.max(dashboard?.profile?.xp_total ?? 0, dashboard?.sessionXpTotal ?? 0);
   const streak = Math.max(dashboard?.profile?.streak_days ?? 0, dashboard?.sessionStreakDays ?? 0);
-  const parentTotals = useMemo(
-    () => ({
-      students: linkedStudents.length,
-      tasksDue: linkedStudents.reduce((sum, student) => sum + student.tasksDue, 0),
-      minutesThisWeek: linkedStudents.reduce((sum, student) => sum + student.minutesThisWeek, 0),
-      sessions: linkedStudents.reduce((sum, student) => sum + student.sessionCount, 0),
-    }),
-    [linkedStudents],
-  );
-
   const weekTotals = useMemo(() => {
     const stats = dashboard?.weekStats ?? [];
     const recentSessions = dashboard?.recentSessions ?? [];
@@ -843,6 +925,7 @@ export function AIWorkspace(props: { initialView?: ViewId } = {}) {
       todayTasks: [],
       weekStats: [],
       monthSessionCount: 0,
+      todaySessionCount: 0,
       sessionXpTotal: 0,
       sessionStreakDays: 0,
       deckCount: 0,
@@ -855,12 +938,30 @@ export function AIWorkspace(props: { initialView?: ViewId } = {}) {
 
   const visibleNavItems = useMemo(() => {
     if (dashboard?.profile?.role === "admin") {
-      return navItems.filter((item) => ["admin_dashboard", "settings"].includes(item.id));
+      return navItems.filter((item) =>
+        [
+          "dashboard",
+          "tools",
+          "subscriptions",
+          "saved_history",
+          "contact",
+          "admin_dashboard",
+          "settings",
+        ].includes(item.id),
+      );
     }
     if (dashboard?.profile?.role !== "parent") {
-      return navItems.filter((item) => !["admin_dashboard", "parent_dashboard"].includes(item.id));
+      return navItems.filter((item) =>
+        ["dashboard", "tools", "subscriptions", "saved_history", "contact", "settings"].includes(
+          item.id,
+        ),
+      );
     }
-    return navItems.filter((item) => ["parent_dashboard", "settings"].includes(item.id));
+    return navItems.filter((item) =>
+      ["parent_dashboard", "subscriptions", "saved_history", "contact", "settings"].includes(
+        item.id,
+      ),
+    );
   }, [dashboard?.profile?.role]);
   const visibleShortcutItems = useMemo(() => {
     const visibleViews = new Set(
@@ -975,10 +1076,26 @@ export function AIWorkspace(props: { initialView?: ViewId } = {}) {
 
   useEffect(() => {
     const role = dashboard?.profile?.role;
-    if (role === "parent" && !["parent_dashboard", "settings"].includes(activeView)) {
+    if (
+      role === "parent" &&
+      !["parent_dashboard", "subscriptions", "saved_history", "contact", "settings"].includes(
+        activeView,
+      )
+    ) {
       selectView("parent_dashboard", { replace: true });
     }
-    if (role === "admin" && !["admin_dashboard", "settings"].includes(activeView)) {
+    if (
+      role === "admin" &&
+      ![
+        "dashboard",
+        "tools",
+        "subscriptions",
+        "saved_history",
+        "contact",
+        "admin_dashboard",
+        "settings",
+      ].includes(activeView)
+    ) {
       selectView("admin_dashboard", { replace: true });
     }
   }, [activeView, dashboard?.profile?.role, selectView]);
@@ -990,7 +1107,7 @@ export function AIWorkspace(props: { initialView?: ViewId } = {}) {
   }, [shortcutPrefix]);
 
   useEffect(() => {
-    if (!session) return;
+    if (!session || !canUseShortcuts) return;
 
     function handleShortcut(event: KeyboardEvent) {
       if (isEditableTarget(event.target)) return;
@@ -1036,7 +1153,15 @@ export function AIWorkspace(props: { initialView?: ViewId } = {}) {
 
     window.addEventListener("keydown", handleShortcut);
     return () => window.removeEventListener("keydown", handleShortcut);
-  }, [isShortcutsOpen, loadDashboard, selectView, session, shortcutPrefix, visibleNavItems]);
+  }, [
+    canUseShortcuts,
+    isShortcutsOpen,
+    loadDashboard,
+    selectView,
+    session,
+    shortcutPrefix,
+    visibleNavItems,
+  ]);
 
   function resetActiveConversation(nextPrompt = "") {
     setSessionId(undefined);
@@ -1304,7 +1429,7 @@ export function AIWorkspace(props: { initialView?: ViewId } = {}) {
   }
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
+    <div className="qip-app min-h-screen bg-background text-foreground">
       <div className="min-h-screen lg:block">
         <Button
           variant="outline"
@@ -1394,53 +1519,13 @@ export function AIWorkspace(props: { initialView?: ViewId } = {}) {
           </nav>
 
           <div className="mt-auto rounded-lg border border-border/60 bg-background/60 p-3">
-            {isAdmin ? (
-              <>
-                <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <ShieldCheck className="h-4 w-4" />
-                  Platform admin
-                </div>
-                <div className="mt-1 text-2xl font-semibold">Control center</div>
-                <div className="mt-3 grid gap-2 text-sm text-muted-foreground">
-                  <div className="flex items-center justify-between gap-3">
-                    <span>Primary view</span>
-                    <span className="font-medium text-foreground">Admin</span>
-                  </div>
-                  <div className="flex items-center justify-between gap-3">
-                    <span>Student tools</span>
-                    <span className="font-medium text-foreground">Hidden</span>
-                  </div>
-                </div>
-              </>
-            ) : isParent ? (
-              <>
-                <div className="text-sm text-muted-foreground">Family follow-up</div>
-                <div className="mt-1 text-2xl font-semibold">
-                  {parentTotals.students} linked student{parentTotals.students === 1 ? "" : "s"}
-                </div>
-                <div className="mt-3 grid gap-2 text-sm text-muted-foreground">
-                  <div className="flex items-center justify-between gap-3">
-                    <span>Sessions</span>
-                    <span className="font-medium text-foreground">{parentTotals.sessions}</span>
-                  </div>
-                  <div className="flex items-center justify-between gap-3">
-                    <span>Tasks due</span>
-                    <span className="font-medium text-foreground">{parentTotals.tasksDue}</span>
-                  </div>
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="text-sm text-muted-foreground">
-                  Level {Math.floor(totalXp / 500) + 1}
-                </div>
-                <div className="mt-1 text-2xl font-semibold">{totalXp.toLocaleString()} XP</div>
-                <div className="mt-3 flex items-center gap-2 text-sm text-accent">
-                  <Flame className="h-4 w-4" /> {streak}-day streak
-                </div>
-                <Progress className="mt-4" value={Math.min(100, ((totalXp % 500) / 500) * 100)} />
-              </>
-            )}
+            <div className="truncate text-sm font-medium" title={session.user.email ?? studentName}>
+              {session.user.email ?? studentName}
+            </div>
+            <Button className="mt-3 w-full" variant="outline" onClick={handleSignOut}>
+              <LogOut className="mr-2 h-4 w-4" />
+              Logout
+            </Button>
           </div>
         </aside>
 
@@ -1462,19 +1547,21 @@ export function AIWorkspace(props: { initialView?: ViewId } = {}) {
                   {dashboardError}
                 </Badge>
               )}
-              {shortcutPrefix && (
+              {canUseShortcuts && shortcutPrefix && (
                 <Badge variant="outline" className="hidden border-primary/40 text-primary sm:flex">
                   Press next key...
                 </Badge>
               )}
-              <Button
-                variant="outline"
-                size="icon"
-                onClick={() => setIsShortcutsOpen(true)}
-                title="Keyboard shortcuts"
-              >
-                <Keyboard className="h-4 w-4" />
-              </Button>
+              {canUseShortcuts && (
+                <Button
+                  variant="outline"
+                  size="icon"
+                  onClick={() => setIsShortcutsOpen(true)}
+                  title="Keyboard shortcuts"
+                >
+                  <Keyboard className="h-4 w-4" />
+                </Button>
+              )}
               <Button
                 variant="outline"
                 onClick={() => loadDashboard()}
@@ -1508,6 +1595,7 @@ export function AIWorkspace(props: { initialView?: ViewId } = {}) {
                   onSelectView={selectView}
                 />
               )}
+              {activeView === "tools" && <ToolsView onSelectView={selectView} />}
               {activeView === "homework_helper" && (
                 <HomeworkView
                   dashboard={visibleDashboard}
@@ -1707,6 +1795,7 @@ export function AIWorkspace(props: { initialView?: ViewId } = {}) {
               {activeView === "subscriptions" && (
                 <SubscriptionsView currentPlan={subscriptionPlan} />
               )}
+              {activeView === "contact" && <ContactView />}
               {activeView === "leaderboard" && (
                 <LeaderboardPanel
                   rows={visibleDashboard?.leaderboard ?? []}
@@ -1723,23 +1812,25 @@ export function AIWorkspace(props: { initialView?: ViewId } = {}) {
             </div>
           </div>
         </main>
-        <KeyboardShortcutsDialog
-          open={isShortcutsOpen}
-          shortcuts={visibleShortcutItems}
-          onOpenChange={setIsShortcutsOpen}
-          onRunShortcut={(shortcut) => {
-            if (shortcut.action === "refresh") {
-              void loadDashboard();
-              return;
-            }
-            if (shortcut.view) {
-              selectView(shortcut.view);
-              resetActiveConversation(
-                isToolView(shortcut.view) ? defaultPrompt(shortcut.view) : "",
-              );
-            }
-          }}
-        />
+        {canUseShortcuts && (
+          <KeyboardShortcutsDialog
+            open={isShortcutsOpen}
+            shortcuts={visibleShortcutItems}
+            onOpenChange={setIsShortcutsOpen}
+            onRunShortcut={(shortcut) => {
+              if (shortcut.action === "refresh") {
+                void loadDashboard();
+                return;
+              }
+              if (shortcut.view) {
+                selectView(shortcut.view);
+                resetActiveConversation(
+                  isToolView(shortcut.view) ? defaultPrompt(shortcut.view) : "",
+                );
+              }
+            }}
+          />
+        )}
       </div>
     </div>
   );
@@ -1843,180 +1934,195 @@ function DashboardOverview(props: {
   weekTotals: { xp: number; minutes: number; sessions: number; quizzes: number };
   onSelectView: (view: ViewId) => void;
 }) {
-  const recent = (props.dashboard?.recentSessions ?? []).map((item, index) => ({
-    key: `${item.id}-${item.type}-${item.created_at}-${index}`,
-    title: item.title ?? formatToolName(item.type),
-    meta: item.subject ?? formatToolName(item.type),
-    time: new Date(item.created_at).toLocaleDateString(),
-    xp: `+${item.xp_earned} XP`,
-  }));
-  const quizScores = (props.dashboard?.weekStats ?? [])
-    .map((item) => item.avg_quiz_score)
-    .filter((score): score is number => score !== null);
-  const averageQuizScore = quizScores.length
-    ? `${Math.round(quizScores.reduce((sum, score) => sum + score, 0) / quizScores.length)}%`
-    : "0%";
-  const tasks = props.dashboard?.todayTasks ?? [];
-  const dueTasks = tasks.filter((task) => !task.completed);
-  const level = Math.floor(props.totalXp / 500) + 1;
-  const nextLevelXp = level * 500;
-  const levelStartXp = (level - 1) * 500;
-  const levelProgress = Math.min(
-    100,
-    Math.round(((props.totalXp - levelStartXp) / (nextLevelXp - levelStartXp)) * 100),
-  );
-  const recommendations = buildRecommendations(props.dashboard, props.weekTotals);
-  const primaryTools = toolCards.filter((tool) =>
-    ["homework_helper", "quiz_generator", "study_planner"].includes(tool.id),
-  );
-  const nextActions = recommendations.slice(0, 2);
+  const [activeTab, setActiveTab] = useState<"tools" | "plans">("tools");
+  const totalGenerations = props.dashboard?.recentSessions.length ?? 0;
+  const todayUsed = props.dashboard?.todaySessionCount ?? 0;
+  const freeLimit = props.dashboard?.profile?.daily_ai_limit ?? 5;
+  const isFreePlan = props.subscriptionPlan === "free";
+  const remainingGenerations = isFreePlan ? Math.max(0, freeLimit - todayUsed) : "Unlimited";
+  const nextResetDate = new Date();
+  nextResetDate.setDate(nextResetDate.getDate() + 1);
+  const resetDate = nextResetDate.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+  });
+  const showUsageWarning = isFreePlan && todayUsed >= freeLimit - 1;
 
   return (
-    <div className="w-full space-y-6">
-      <section className="rounded-lg border border-border/60 bg-card p-5">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="max-w-3xl">
-            <Badge variant="outline" className="mb-3">
-              Student dashboard
-            </Badge>
-            <h2 className="font-display text-4xl font-semibold">
-              Good morning, {firstName(props.studentName)}
-            </h2>
-            <p className="mt-2 text-muted-foreground">
-              Focus on today: {dueTasks.length} task{dueTasks.length === 1 ? "" : "s"} due,{" "}
-              {props.dashboard?.cardsDueCount ?? 0} flashcards to review, and AI help tuned for{" "}
-              {formatAcademicLevel(props.academicLevel).toLowerCase()}.
-            </p>
+    <div className="mx-auto mt-4 w-full max-w-6xl space-y-6 text-[16px] sm:mt-6 sm:text-[17px]">
+      {showUsageWarning ? (
+        <section className="flex flex-wrap items-center justify-between gap-3 rounded-[1.6rem] border border-amber-300 bg-amber-50 px-5 py-4 text-amber-950 shadow-sm">
+          <p className="font-medium">
+            {remainingGenerations === 0
+              ? "You have used all free generations for today."
+              : "You are almost at your free daily limit."}
+          </p>
+          <Button onClick={() => setActiveTab("plans")}>Upgrade</Button>
+        </section>
+      ) : null}
+
+      <section className="grid gap-5 lg:grid-cols-[1.25fr_0.75fr]">
+        <div className="rounded-[1.8rem] border border-border/60 bg-gradient-to-br from-primary/12 via-card to-accent/10 p-6 shadow-sm">
+          <Badge variant="outline" className="mb-4">
+            Dashboard
+          </Badge>
+          <h2 className="font-display text-4xl font-semibold md:text-5xl">
+            Hi {firstName(props.studentName)}
+          </h2>
+          <p className="mt-3 max-w-2xl text-lg leading-8 text-muted-foreground">
+            Choose a learning tool, generate help, and keep your study work saved in one place.
+          </p>
+          <div className="mt-6 flex flex-wrap gap-3">
+            <Button size="lg" onClick={() => props.onSelectView("tools")}>
+              Open tools
+            </Button>
+            <Button
+              size="lg"
+              variant="outline"
+              onClick={() => props.onSelectView("homework_helper")}
+            >
+              Start homework
+            </Button>
           </div>
-          <div className="w-full rounded-lg bg-primary px-4 py-3 text-primary-foreground sm:w-auto">
-            <div className="text-sm opacity-80">Total XP</div>
-            <div className="text-2xl font-semibold">{props.totalXp.toLocaleString()}</div>
-          </div>
+        </div>
+
+        <div className="grid gap-3">
+          <SimpleStatCard
+            label="Saved generations"
+            value={totalGenerations.toLocaleString()}
+            note="All saved AI outputs"
+          />
+          <SimpleStatCard
+            label="Current plan"
+            value={formatSubscriptionPlan(props.subscriptionPlan)}
+            note={isFreePlan ? `${freeLimit} generations per day` : "Active learning plan"}
+          />
+          <SimpleStatCard
+            label="Remaining today"
+            value={remainingGenerations}
+            note={`Resets ${resetDate}`}
+          />
         </div>
       </section>
 
-      <div className="grid gap-4 md:grid-cols-3">
-        <MetricCard icon={Flame} label="Streak" value={`${props.streak} days`} note="Keep going" />
-        <MetricCard
-          icon={CalendarDays}
-          label="Study time"
-          value={`${(props.weekTotals.minutes / 60).toFixed(1)} hrs`}
-          note="This week"
-        />
-        <MetricCard icon={Brain} label="Quiz avg" value={averageQuizScore} note="This week" />
+      <div className="grid rounded-[1.4rem] border border-border/60 bg-card p-1 shadow-sm sm:grid-cols-2">
+        {(["tools", "plans"] as const).map((tab) => (
+          <button
+            key={tab}
+            type="button"
+            onClick={() => setActiveTab(tab)}
+            className={`rounded-[1.1rem] px-5 py-3 text-base font-semibold capitalize transition ${
+              activeTab === tab
+                ? "bg-primary text-primary-foreground shadow-sm"
+                : "text-muted-foreground hover:bg-secondary hover:text-foreground"
+            }`}
+          >
+            {tab === "tools" ? "Tools" : "Plans"}
+          </button>
+        ))}
       </div>
 
-      <div className="grid gap-6 xl:grid-cols-[1.1fr_0.9fr]">
-        <Section title="Start here">
-          <div className="grid gap-3 md:grid-cols-3">
-            {primaryTools.map((tool) => (
-              <button
-                key={tool.id}
-                type="button"
-                onClick={() => props.onSelectView(tool.id)}
-                className="group cursor-pointer rounded-lg border border-border/60 bg-background/50 p-4 text-left transition hover:-translate-y-0.5 hover:border-primary/50 hover:bg-primary/5"
-              >
-                <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                  <tool.icon className="h-5 w-5" />
-                </div>
-                <div className="truncate font-medium">{tool.label}</div>
-                <p className="mt-1 text-sm text-muted-foreground">{toolDescription(tool.id)}</p>
-              </button>
-            ))}
-          </div>
-          <div className="mt-4 flex flex-wrap gap-2">
-            <Button variant="outline" onClick={() => props.onSelectView("saved_history")}>
-              View history
-            </Button>
-            <Button variant="outline" onClick={() => props.onSelectView("analytics")}>
-              Open analytics
-            </Button>
-          </div>
-        </Section>
+      {activeTab === "tools" ? (
+        <ToolGroups onSelectView={props.onSelectView} />
+      ) : (
+        <SubscriptionsView currentPlan={props.subscriptionPlan} compact />
+      )}
+    </div>
+  );
+}
 
-        <Section title="Next best steps">
-          <div className="space-y-3">
-            {nextActions.map((item) => (
-              <button
-                key={item.view}
-                type="button"
-                onClick={() => props.onSelectView(item.view)}
-                className="w-full rounded-lg border border-border/60 bg-background/40 p-4 text-left transition hover:border-primary/50 hover:bg-primary/5"
-              >
-                <div className="flex items-center gap-2 font-medium">
-                  <item.icon className="h-4 w-4 text-primary" />
-                  {item.title}
-                </div>
-                <p className="mt-2 text-sm leading-6 text-muted-foreground">{item.body}</p>
-              </button>
-            ))}
-          </div>
-        </Section>
-      </div>
+function SimpleStatCard(props: { label: string; value: string | number; note: string }) {
+  return (
+    <div className="rounded-[1.4rem] border border-border/60 bg-card p-5 shadow-sm">
+      <div className="text-sm font-medium text-muted-foreground">{props.label}</div>
+      <div className="mt-2 text-2xl font-semibold">{props.value}</div>
+      <div className="mt-1 text-sm text-muted-foreground">{props.note}</div>
+    </div>
+  );
+}
 
-      <div className="grid gap-6 xl:grid-cols-[1fr_320px]">
-        <Section title="Today's tasks">
-          {tasks.length ? (
-            <div className="space-y-3">
-              {tasks.slice(0, 3).map((task) => (
-                <div
-                  key={task.id}
-                  className="flex items-center justify-between rounded-lg border border-border/60 bg-background/40 p-3"
-                >
-                  <div>
-                    <div
-                      className={
-                        task.completed ? "font-medium line-through opacity-60" : "font-medium"
-                      }
-                    >
-                      {task.title}
-                    </div>
-                    <div className="text-sm text-muted-foreground">{formatTaskTime(task)}</div>
-                  </div>
-                  <Badge variant={task.completed ? "default" : "outline"}>
-                    {task.completed ? "Done" : "Due"}
-                  </Badge>
-                </div>
-              ))}
+function ToolGroups(props: { onSelectView: (view: ViewId) => void }) {
+  return (
+    <div className="space-y-6">
+      {toolGroups.map((group) => (
+        <section
+          key={group.id}
+          className="rounded-[1.8rem] border border-border/60 bg-card p-6 shadow-sm"
+        >
+          <div className="mb-6 text-center">
+            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+              <group.icon className="h-7 w-7" />
             </div>
-          ) : (
-            <EmptyState title="No tasks today" body="Add real study tasks from Planner." />
-          )}
-        </Section>
-
-        <Section title="Level progress">
-          <div className="text-2xl font-semibold">
-            {props.totalXp.toLocaleString()} / {nextLevelXp.toLocaleString()} XP
+            <div className="text-sm font-bold uppercase tracking-wide text-muted-foreground">
+              {group.tagline}
+            </div>
+            <h3 className="mt-2 font-display text-4xl font-bold">{group.title}</h3>
           </div>
-          <p className="mt-1 text-sm text-muted-foreground">Level {level}</p>
-          <Progress className="mt-5" value={levelProgress} />
-        </Section>
+          <div className="divide-y divide-border/60 overflow-hidden rounded-[1.25rem] border border-border/60">
+            {group.tools.map((tool) => {
+              const navItem = navItems.find((item) => item.id === tool.view);
+              const Icon = navItem?.icon ?? Sparkles;
+              return (
+                <button
+                  key={tool.view}
+                  type="button"
+                  onClick={() => props.onSelectView(tool.view)}
+                  className="flex w-full items-center gap-5 bg-background/50 p-5 text-left transition hover:bg-primary/5"
+                >
+                  <span
+                    className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl ${tool.color}`}
+                  >
+                    <Icon className="h-7 w-7" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-2xl font-bold">{navItem?.label}</span>
+                    <span className="mt-1 block text-lg font-medium leading-8 text-muted-foreground">
+                      {tool.description}
+                    </span>
+                  </span>
+                  <ChevronRight className="h-6 w-6 shrink-0 text-muted-foreground" />
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function ToolsView(props: { onSelectView: (view: ViewId) => void }) {
+  return (
+    <div className="mx-auto max-w-6xl space-y-6">
+      <div>
+        <h2 className="font-display text-5xl font-bold">Tools</h2>
+        <p className="mt-3 max-w-3xl text-xl font-medium leading-9 text-muted-foreground">
+          Pick one tool. Each tool opens on its own page with a simple input, generate button, and
+          saved output.
+        </p>
       </div>
+      <ToolGroups onSelectView={props.onSelectView} />
+    </div>
+  );
+}
 
-      <Section title="Recent activity">
-        {recent.length ? (
-          <div className="space-y-2">
-            {recent.slice(0, 4).map((item) => (
-              <div
-                key={item.key}
-                className="flex items-center justify-between gap-4 rounded-lg border border-border/60 bg-background/40 p-3"
-              >
-                <div>
-                  <div className="line-clamp-1 break-words font-medium">{item.title}</div>
-                  <div className="text-sm text-muted-foreground">
-                    {item.meta} - {item.time}
-                  </div>
-                </div>
-                <Badge variant="outline">{item.xp}</Badge>
-              </div>
-            ))}
+function ContactView() {
+  return (
+    <div className="mx-auto max-w-3xl">
+      <Section title="Contact Us">
+        <div className="space-y-4 text-base leading-7 text-muted-foreground">
+          <p>
+            Need help with QIP Study, billing, school setup, or a parent account? Send a message to
+            the support team.
+          </p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <InfoRow label="Support email" value="support@qipstudy.com" />
+            <InfoRow label="Response time" value="1-2 business days" />
           </div>
-        ) : (
-          <EmptyState
-            title="No sessions yet"
-            body="Start any AI tool and your real history will appear here."
-          />
-        )}
+          <Button onClick={() => (window.location.href = "mailto:support@qipstudy.com")}>
+            Contact support
+          </Button>
+        </div>
       </Section>
     </div>
   );
@@ -2843,7 +2949,7 @@ function MathView(props: {
           ) : props.response ? (
             <div className="rounded-lg border border-border/60 bg-background/50 p-5">
               <h3 className="mb-4 text-xl font-semibold">Step-by-step solution</h3>
-              <FormattedAIResponse text={formatMathNotation(props.response)} />
+              <FormattedAIResponse text={formatReadableMathNotation(props.response)} />
             </div>
           ) : (
             <EmptyState
@@ -2887,12 +2993,12 @@ function MathSolutionResult(props: { solution: GeneratedMathSolution }) {
               </div>
               {step.description ? (
                 <p className="text-sm leading-relaxed text-muted-foreground">
-                  <InlineMarkdown text={formatMathNotation(step.description)} />
+                  <InlineMarkdown text={formatReadableMathNotation(step.description)} />
                 </p>
               ) : null}
               {step.expression ? (
                 <div className="mt-3 overflow-x-auto rounded-lg border border-primary/15 bg-primary/10 px-3 py-2 font-mono text-sm font-semibold text-primary">
-                  {formatMathNotation(step.expression)}
+                  {formatReadableMathNotation(step.expression)}
                 </div>
               ) : null}
             </div>
@@ -2907,7 +3013,7 @@ function MathSolutionResult(props: { solution: GeneratedMathSolution }) {
             Final answer
           </div>
           <div className="text-sm text-foreground">
-            <InlineMarkdown text={formatMathNotation(props.solution.final_answer)} />
+            <InlineMarkdown text={formatReadableMathNotation(props.solution.final_answer)} />
           </div>
         </div>
       ) : null}
@@ -2916,7 +3022,7 @@ function MathSolutionResult(props: { solution: GeneratedMathSolution }) {
         <div className="mt-4 rounded-lg border border-border/60 bg-card/60 p-4">
           <h4 className="mb-2 font-semibold">Explanation</h4>
           <p className="text-sm leading-relaxed text-muted-foreground">
-            <InlineMarkdown text={formatMathNotation(props.solution.explanation)} />
+            <InlineMarkdown text={formatReadableMathNotation(props.solution.explanation)} />
           </p>
         </div>
       ) : null}
@@ -4867,7 +4973,7 @@ function UniversityToolsView(props: {
   );
 }
 
-function SubscriptionsView(props: { currentPlan: SubscriptionPlan }) {
+function SubscriptionsView(props: { currentPlan: SubscriptionPlan; compact?: boolean }) {
   const [billingStatus, setBillingStatus] = useState("");
   const [billingInterval, setBillingInterval] = useState<BillingInterval>("monthly");
   const [checkoutPlan, setCheckoutPlan] = useState<SubscriptionPlan | null>(null);
@@ -5952,7 +6058,18 @@ function FormattedAIResponse(props: { text: string }) {
               key={index}
               className="overflow-x-auto rounded-lg border border-primary/20 bg-primary/10 px-4 py-3 text-center font-mono text-base font-semibold text-primary"
             >
-              {line.replaceAll("$$", "")}
+              {formatReadableMathNotation(line.replaceAll("$$", ""))}
+            </div>
+          );
+        }
+
+        if (isFormulaLine(cleanLine)) {
+          return (
+            <div
+              key={index}
+              className="overflow-x-auto rounded-lg border border-primary/20 bg-primary/10 px-4 py-3 font-mono text-sm font-semibold text-primary"
+            >
+              {formatReadableMathNotation(cleanLine)}
             </div>
           );
         }
@@ -6080,7 +6197,8 @@ function ThinkingBubble() {
 }
 
 function InlineMarkdown(props: { text: string }) {
-  const parts = props.text.split(/(\*\*[^*]+\*\*)/g);
+  const formattedText = formatReadableMathNotation(props.text);
+  const parts = formattedText.split(/(\*\*[^*]+\*\*)/g);
 
   return (
     <>
@@ -6094,6 +6212,52 @@ function InlineMarkdown(props: { text: string }) {
         ),
       )}
     </>
+  );
+}
+
+function formatReadableMathNotation(value: string) {
+  return value
+    .replace(/\\(?:mathbf|text|mathrm|operatorname)\{([^{}]+)\}/g, "$1")
+    .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, "($1)/($2)")
+    .replace(/\\sqrt\{([^{}]+)\}/g, "sqrt($1)")
+    .replace(/\\log\b/g, "log")
+    .replace(/\\ln\b/g, "ln")
+    .replace(/\\exp\b/g, "exp")
+    .replace(/\\sin\b/g, "sin")
+    .replace(/\\cos\b/g, "cos")
+    .replace(/\\tan\b/g, "tan")
+    .replace(/\\(?:Rightarrow|Longrightarrow|rightarrow|to)\b/g, " so ")
+    .replace(/\\(?:quad|qquad|,|;|:|!)/g, " ")
+    .replace(/\\(?:left|right)\b/g, "")
+    .replace(/\\times\b/g, " x ")
+    .replace(/\\div\b/g, " / ")
+    .replace(/\\cdot\b/g, " * ")
+    .replace(/\\pm\b/g, "+/-")
+    .replace(/\\leq\b/g, "<=")
+    .replace(/\\geq\b/g, ">=")
+    .replace(/\\neq\b/g, "!=")
+    .replace(/\\approx\b/g, "about")
+    .replace(/\^\{([^{}]+)\}/g, "^($1)")
+    .replace(/_\{([^{}]+)\}/g, "_($1)")
+    .replace(/\^\+/g, "+")
+    .replace(/\^-/g, "-")
+    .replace(/\[H\+\]/g, "[H+]")
+    .replace(/([=+\-*/])\s+/g, "$1 ")
+    .replace(/\s+([=+\-*/])/g, " $1")
+    .replace(/\s+,/g, ",")
+    .replace(/,\s+so\b/g, ", so")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
+function isFormulaLine(value: string) {
+  const line = value.trim();
+  if (line.length > 140) return false;
+  return (
+    /\\(?:log|times|frac|sqrt|mathbf|left|right|quad|cdot|leq|geq)/.test(line) ||
+    /\b(?:pH|log|sin|cos|tan)\b.*=/.test(line) ||
+    /\[[A-Za-z0-9^+-]+\]/.test(line) ||
+    /\d+\s*\\times\s*10\^\{?-?\d+\}?/.test(line)
   );
 }
 

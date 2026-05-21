@@ -36,6 +36,10 @@ const DB_TYPE_MAP: Record<string, string> = {
   flashcard_generator: "flashcard",
 };
 
+class UsageLimitError extends Error {
+  status = 429;
+}
+
 const SYSTEM_PROMPTS: Record<string, string> = {
   homework_helper: `You are a friendly homework tutor. Give step-by-step help that teaches the student how to think. Do not just dump the answer. Use age-appropriate language and end with a quick comprehension check.`,
   quiz_generator: `Generate a student quiz. Return only valid JSON:
@@ -162,6 +166,9 @@ Deno.serve(async (req: Request) => {
     });
   } catch (error) {
     console.error(error);
+    if (error instanceof UsageLimitError) {
+      return jsonError(error.message, error.status);
+    }
     return jsonError(error instanceof Error ? error.message : "Internal server error", 500);
   }
 });
@@ -184,7 +191,7 @@ async function assertWithinUsageLimit(supabase: ReturnType<typeof createClient>,
   if (error) throw error;
 
   const planLimits: Record<string, number> = {
-    free: Number(profile?.daily_ai_limit ?? 5),
+    free: Number(profile?.daily_ai_limit ?? Number(Deno.env.get("FREE_DAILY_AI_LIMIT") ?? 5)),
     pro_student: 80,
     premium_ai_coach: 200,
     family: 300,
@@ -200,7 +207,7 @@ async function assertWithinUsageLimit(supabase: ReturnType<typeof createClient>,
     .gte("created_at", `${today}T00:00:00.000Z`);
   if (countError) throw countError;
   if ((count ?? 0) >= limit) {
-    throw new Error(`Daily AI limit reached for your ${plan.replaceAll("_", " ")} plan.`);
+    throw new UsageLimitError(`Daily AI limit reached for your ${plan.replaceAll("_", " ")} plan.`);
   }
 }
 
@@ -215,7 +222,7 @@ async function runModel(
 }
 
 async function runAnthropic(system: string, messages: Array<{ role: string; content: string }>) {
-  const model ="claude-sonnet-4-6";
+  const model = "claude-sonnet-4-6";
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: {
