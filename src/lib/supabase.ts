@@ -799,8 +799,8 @@ export async function getDashboardData(userId: string): Promise<DashboardData> {
       type: "homework_helper",
       subject: row.subject,
       academic_level: rawSessionById.get(row.session_id)?.academic_level ?? null,
-      title: row.question,
-      xp_earned: 15,
+      title: rawSessionById.get(row.session_id)?.title || row.question,
+      xp_earned: rawSessionById.get(row.session_id)?.xp_earned ?? 15,
       created_at: row.created_at,
     })),
     ...(mathHistoryResult.data ?? []).map((row) => ({
@@ -808,8 +808,8 @@ export async function getDashboardData(userId: string): Promise<DashboardData> {
       type: "math_solver",
       subject: "math" as SubjectArea,
       academic_level: rawSessionById.get(row.session_id)?.academic_level ?? null,
-      title: row.problem_text,
-      xp_earned: 15,
+      title: rawSessionById.get(row.session_id)?.title || row.problem_text,
+      xp_earned: rawSessionById.get(row.session_id)?.xp_earned ?? 15,
       created_at: row.created_at,
     })),
     ...(writingHistoryResult.data ?? []).map((row) => ({
@@ -817,8 +817,8 @@ export async function getDashboardData(userId: string): Promise<DashboardData> {
       type: "writing_assistant",
       subject: "english" as SubjectArea,
       academic_level: rawSessionById.get(row.session_id)?.academic_level ?? null,
-      title: row.title || row.document_type,
-      xp_earned: 15,
+      title: rawSessionById.get(row.session_id)?.title || row.title || row.document_type,
+      xp_earned: rawSessionById.get(row.session_id)?.xp_earned ?? 15,
       created_at: row.created_at,
     })),
     ...writingMessageHistory,
@@ -827,8 +827,8 @@ export async function getDashboardData(userId: string): Promise<DashboardData> {
       type: "study_planner",
       subject: null,
       academic_level: rawSessionById.get(row.session_id)?.academic_level ?? null,
-      title: row.title || row.goal || "Study plan",
-      xp_earned: 10,
+      title: rawSessionById.get(row.session_id)?.title || row.title || row.goal || "Study plan",
+      xp_earned: rawSessionById.get(row.session_id)?.xp_earned ?? 10,
       created_at: row.created_at,
     })),
     ...(oralHistoryResult.data ?? []).map((row) => ({
@@ -836,18 +836,13 @@ export async function getDashboardData(userId: string): Promise<DashboardData> {
       type: "oral_practice",
       subject: "language" as SubjectArea,
       academic_level: rawSessionById.get(row.session_id)?.academic_level ?? null,
-      title: row.topic || row.language,
-      xp_earned: 25,
+      title: rawSessionById.get(row.session_id)?.title || row.topic || row.language,
+      xp_earned: rawSessionById.get(row.session_id)?.xp_earned ?? 25,
       created_at: row.created_at,
     })),
   ] as RecentSession[];
 
-  const recentSessions = [
-    ...toolHistory,
-    ...rawSessions.filter(
-      (session) => !toolHistory.some((toolSession) => session.id === toolSession.id),
-    ),
-  ].sort((left, right) => Date.parse(right.created_at) - Date.parse(left.created_at));
+  const recentSessions = mergeRecentSessionsById([...toolHistory, ...rawSessions]);
   const xpRows = (xpSummaryResult.data ?? []) as Array<{
     xp_earned: number | null;
     created_at: string;
@@ -922,6 +917,34 @@ export async function createStudyTask(input: CreateStudyTaskInput): Promise<Stud
   return data as StudyTask;
 }
 
+function mergeRecentSessionsById(sessions: RecentSession[]) {
+  const merged = new Map<string, RecentSession>();
+
+  sessions.forEach((session) => {
+    const existing = merged.get(session.id);
+    if (!existing) {
+      merged.set(session.id, session);
+      return;
+    }
+
+    const sessionTime = Date.parse(session.created_at);
+    const existingTime = Date.parse(existing.created_at);
+    merged.set(session.id, {
+      ...existing,
+      subject: existing.subject ?? session.subject,
+      academic_level: existing.academic_level ?? session.academic_level,
+      metadata: existing.metadata ?? session.metadata,
+      title: existing.title || session.title,
+      xp_earned: Math.max(existing.xp_earned ?? 0, session.xp_earned ?? 0),
+      created_at: sessionTime > existingTime ? session.created_at : existing.created_at,
+    });
+  });
+
+  return Array.from(merged.values()).sort(
+    (left, right) => Date.parse(right.created_at) - Date.parse(left.created_at),
+  );
+}
+
 export async function uploadLearningFile(input: UploadLearningFileInput): Promise<LearningFile> {
   if (!supabase) throw new Error("Supabase is not configured.");
 
@@ -962,19 +985,16 @@ export async function createEnterpriseRequest(
   if (!supabase) throw new Error("Supabase is not configured.");
 
   const { data, error } = await supabase
-    .from("enterprise_requests")
-    .insert({
-      user_id: input.userId,
-      contact_name: input.contactName,
-      contact_email: input.contactEmail,
-      phone: input.phone,
-      organization_name: input.organizationName,
-      organization_type: input.organizationType,
-      role_title: input.roleTitle,
-      student_count: input.studentCount,
-      message: input.message,
+    .rpc("submit_enterprise_request", {
+      p_contact_name: input.contactName,
+      p_contact_email: input.contactEmail,
+      p_phone: input.phone ?? null,
+      p_organization_name: input.organizationName,
+      p_organization_type: input.organizationType ?? null,
+      p_role_title: input.roleTitle ?? null,
+      p_student_count: input.studentCount ?? null,
+      p_message: input.message,
     })
-    .select("*")
     .single();
 
   if (error) throw error;
