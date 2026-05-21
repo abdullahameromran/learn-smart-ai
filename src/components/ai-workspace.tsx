@@ -2093,7 +2093,7 @@ function ToolGroups(props: { onSelectView: (view: ViewId) => void }) {
 
 function ToolsView(props: { onSelectView: (view: ViewId) => void }) {
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="mx-auto mt-4 max-w-6xl space-y-6 sm:mt-6">
       <div>
         <h2 className="font-display text-5xl font-bold">Tools</h2>
         <p className="mt-3 max-w-3xl text-xl font-medium leading-9 text-muted-foreground">
@@ -2108,7 +2108,7 @@ function ToolsView(props: { onSelectView: (view: ViewId) => void }) {
 
 function ContactView() {
   return (
-    <div className="mx-auto max-w-3xl">
+    <div className="mx-auto mt-4 max-w-3xl sm:mt-6">
       <Section title="Contact Us">
         <div className="space-y-4 text-base leading-7 text-muted-foreground">
           <p>
@@ -4312,7 +4312,7 @@ function SavedHistoryView(props: {
   });
 
   return (
-    <div className="grid gap-6 xl:grid-cols-[320px_1fr]">
+    <div className="mt-4 grid gap-6 sm:mt-6 xl:grid-cols-[320px_1fr]">
       <Section title="Filters">
         <div className="space-y-4">
           <Field label="Search history" value={query} onChange={setQuery} />
@@ -5012,7 +5012,7 @@ function SubscriptionsView(props: { currentPlan: SubscriptionPlan; compact?: boo
   }
 
   return (
-    <div className="space-y-6">
+    <div className={`${props.compact ? "" : "mt-4 sm:mt-6"} space-y-6`}>
       <Section title="Subscription plans">
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -5486,42 +5486,46 @@ function SettingsView(props: {
   }
 
   return (
-    <Section title="Settings">
-      <div className="grid gap-4 md:grid-cols-2">
-        <Field label="Email" value={props.session.user.email ?? ""} onChange={() => undefined} />
-        <Field label="Full name" value={name} onChange={setName} />
-        <Field label="Grade" type="number" value={grade} onChange={setGrade} />
-        <Field label="School" value={school} onChange={setSchool} />
-        <Field label="Timezone" value={timezone} onChange={setTimezone} />
-        <InfoRow
-          label="Plan"
-          value={formatSubscriptionPlan(profile?.subscription_plan ?? "free")}
-        />
-      </div>
-      <div className="mt-5">
-        <Label>Academic level</Label>
-        <div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {academicLevels.map((level) => (
-            <button
-              key={level.value}
-              type="button"
-              onClick={() => setAcademicLevel(level.value)}
-              className={`rounded-lg border p-3 text-left transition hover:border-primary/50 hover:bg-primary/5 ${
-                academicLevel === level.value ? "border-primary bg-primary/10" : "border-border/60"
-              }`}
-            >
-              <div className="font-medium">{level.label}</div>
-              <p className="mt-1 text-sm text-muted-foreground">{level.note}</p>
-            </button>
-          ))}
+    <div className="mx-auto mt-4 max-w-6xl sm:mt-6">
+      <Section title="Settings">
+        <div className="grid gap-4 md:grid-cols-2">
+          <Field label="Email" value={props.session.user.email ?? ""} onChange={() => undefined} />
+          <Field label="Full name" value={name} onChange={setName} />
+          <Field label="Grade" type="number" value={grade} onChange={setGrade} />
+          <Field label="School" value={school} onChange={setSchool} />
+          <Field label="Timezone" value={timezone} onChange={setTimezone} />
+          <InfoRow
+            label="Plan"
+            value={formatSubscriptionPlan(profile?.subscription_plan ?? "free")}
+          />
         </div>
-      </div>
-      <Button className="mt-5" onClick={saveSettings} disabled={isSaving}>
-        {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-        Save profile
-      </Button>
-      {settingsStatus && <p className="mt-3 text-sm text-muted-foreground">{settingsStatus}</p>}
-    </Section>
+        <div className="mt-5">
+          <Label>Academic level</Label>
+          <div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {academicLevels.map((level) => (
+              <button
+                key={level.value}
+                type="button"
+                onClick={() => setAcademicLevel(level.value)}
+                className={`rounded-lg border p-3 text-left transition hover:border-primary/50 hover:bg-primary/5 ${
+                  academicLevel === level.value
+                    ? "border-primary bg-primary/10"
+                    : "border-border/60"
+                }`}
+              >
+                <div className="font-medium">{level.label}</div>
+                <p className="mt-1 text-sm text-muted-foreground">{level.note}</p>
+              </button>
+            ))}
+          </div>
+        </div>
+        <Button className="mt-5" onClick={saveSettings} disabled={isSaving}>
+          {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+          Save profile
+        </Button>
+        {settingsStatus && <p className="mt-3 text-sm text-muted-foreground">{settingsStatus}</p>}
+      </Section>
+    </div>
   );
 }
 function SignedOutWorkspace(props: {
