@@ -866,7 +866,13 @@ export function AIWorkspace(props: { initialView?: ViewId } = {}) {
   const roleDefaultAppliedRef = useRef(Boolean(props.initialView));
   const hasInitialView = Boolean(props.initialView);
 
-  const studentName = dashboard?.profile?.full_name || session?.user.email || "Student";
+  const authDisplayName =
+    typeof session?.user.user_metadata?.full_name === "string"
+      ? session.user.user_metadata.full_name
+      : typeof session?.user.user_metadata?.name === "string"
+        ? session.user.user_metadata.name
+        : "";
+  const studentName = dashboard?.profile?.full_name || authDisplayName || "Learner";
   const isParent = dashboard?.profile?.role === "parent";
   const isAdmin = dashboard?.profile?.role === "admin";
   const canUseShortcuts = isAdmin;
