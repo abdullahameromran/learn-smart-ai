@@ -14,6 +14,7 @@ import {
   Flame,
   History,
   Home,
+  Keyboard,
   Languages,
   LayoutDashboard,
   Lightbulb,
@@ -42,6 +43,16 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { AI_NAME, APP_NAME, BrandLogo } from "@/components/brand";
 import { Button } from "@/components/ui/button";
+import {
+  CommandDialog,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+  CommandShortcut,
+  CommandSeparator,
+} from "@/components/ui/command";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
@@ -127,8 +138,151 @@ const viewBySlug = new Map<string, ViewId>(
   Object.entries(viewSlugs).map(([view, slug]) => [slug, view as ViewId]),
 );
 
+type ShortcutItem = {
+  id: string;
+  group: "Global Actions" | "Navigation";
+  label: string;
+  keys: string[];
+  view?: ViewId;
+  action?: "help" | "refresh";
+};
+
+const navigationShortcuts: Array<ShortcutItem & { view: ViewId; sequenceKey: string }> = [
+  {
+    id: "nav-dashboard",
+    group: "Navigation",
+    label: "Go to Dashboard",
+    keys: ["G", "H"],
+    view: "dashboard",
+    sequenceKey: "h",
+  },
+  {
+    id: "nav-homework",
+    group: "Navigation",
+    label: "Go to Homework Helper",
+    keys: ["G", "W"],
+    view: "homework_helper",
+    sequenceKey: "w",
+  },
+  {
+    id: "nav-quiz",
+    group: "Navigation",
+    label: "Go to Quiz Generator",
+    keys: ["G", "Q"],
+    view: "quiz_generator",
+    sequenceKey: "q",
+  },
+  {
+    id: "nav-writing",
+    group: "Navigation",
+    label: "Go to Writing Assistant",
+    keys: ["G", "T"],
+    view: "writing_assistant",
+    sequenceKey: "t",
+  },
+  {
+    id: "nav-math",
+    group: "Navigation",
+    label: "Go to Math Solver",
+    keys: ["G", "M"],
+    view: "math_solver",
+    sequenceKey: "m",
+  },
+  {
+    id: "nav-flashcards",
+    group: "Navigation",
+    label: "Go to Flashcards",
+    keys: ["G", "F"],
+    view: "flashcard_generator",
+    sequenceKey: "f",
+  },
+  {
+    id: "nav-planner",
+    group: "Navigation",
+    label: "Go to Study Planner",
+    keys: ["G", "P"],
+    view: "study_planner",
+    sequenceKey: "p",
+  },
+  {
+    id: "nav-analytics",
+    group: "Navigation",
+    label: "Go to Analytics",
+    keys: ["G", "A"],
+    view: "analytics",
+    sequenceKey: "a",
+  },
+  {
+    id: "nav-history",
+    group: "Navigation",
+    label: "Go to Saved History",
+    keys: ["G", "S"],
+    view: "saved_history",
+    sequenceKey: "s",
+  },
+  {
+    id: "nav-parent",
+    group: "Navigation",
+    label: "Go to Parent Dashboard",
+    keys: ["G", "R"],
+    view: "parent_dashboard",
+    sequenceKey: "r",
+  },
+  {
+    id: "nav-admin",
+    group: "Navigation",
+    label: "Go to Admin Dashboard",
+    keys: ["G", "A"],
+    view: "admin_dashboard",
+    sequenceKey: "a",
+  },
+  {
+    id: "nav-university",
+    group: "Navigation",
+    label: "Go to University Tools",
+    keys: ["G", "U"],
+    view: "university_tools",
+    sequenceKey: "u",
+  },
+  {
+    id: "nav-plans",
+    group: "Navigation",
+    label: "Go to Plans",
+    keys: ["G", "B"],
+    view: "subscriptions",
+    sequenceKey: "b",
+  },
+  {
+    id: "nav-leaderboard",
+    group: "Navigation",
+    label: "Go to Leaderboard",
+    keys: ["G", "L"],
+    view: "leaderboard",
+    sequenceKey: "l",
+  },
+  {
+    id: "nav-settings",
+    group: "Navigation",
+    label: "Go to Settings",
+    keys: ["G", "E"],
+    view: "settings",
+    sequenceKey: "e",
+  },
+];
+
 function viewPath(view: ViewId) {
   return view === "dashboard" ? "/dashboard" : `/dashboard/${viewSlugs[view]}`;
+}
+
+function isEditableTarget(target: EventTarget | null) {
+  if (!(target instanceof HTMLElement)) return false;
+  const tagName = target.tagName.toLowerCase();
+  return (
+    target.isContentEditable ||
+    tagName === "input" ||
+    tagName === "textarea" ||
+    tagName === "select"
+  );
 }
 
 function viewFromSlug(slug?: string): ViewId | null {
@@ -616,6 +770,8 @@ export function AIWorkspace(props: { initialView?: ViewId } = {}) {
   const [isBusy, setIsBusy] = useState(false);
   const [isDashboardLoading, setIsDashboardLoading] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+  const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
+  const [shortcutPrefix, setShortcutPrefix] = useState("");
   const roleDefaultAppliedRef = useRef(Boolean(props.initialView));
   const hasInitialView = Boolean(props.initialView);
 
@@ -706,6 +862,29 @@ export function AIWorkspace(props: { initialView?: ViewId } = {}) {
     }
     return navItems.filter((item) => ["parent_dashboard", "settings"].includes(item.id));
   }, [dashboard?.profile?.role]);
+  const visibleShortcutItems = useMemo(() => {
+    const visibleViews = new Set(
+      visibleNavItems.filter((item) => !item.disabled).map((item) => item.id),
+    );
+    const globalItems: ShortcutItem[] = [
+      {
+        id: "global-help",
+        group: "Global Actions",
+        label: "Show all keyboard shortcuts",
+        keys: ["Ctrl", "/"],
+        action: "help",
+      },
+      {
+        id: "global-refresh",
+        group: "Global Actions",
+        label: "Refresh dashboard data",
+        keys: ["R"],
+        action: "refresh",
+      },
+    ];
+
+    return [...globalItems, ...navigationShortcuts.filter((item) => visibleViews.has(item.view))];
+  }, [visibleNavItems]);
 
   const selectView = useCallback((nextView: ViewId, options?: { replace?: boolean }) => {
     setActiveView(nextView);
@@ -803,6 +982,61 @@ export function AIWorkspace(props: { initialView?: ViewId } = {}) {
       selectView("admin_dashboard", { replace: true });
     }
   }, [activeView, dashboard?.profile?.role, selectView]);
+
+  useEffect(() => {
+    if (!shortcutPrefix) return;
+    const timeout = window.setTimeout(() => setShortcutPrefix(""), 1400);
+    return () => window.clearTimeout(timeout);
+  }, [shortcutPrefix]);
+
+  useEffect(() => {
+    if (!session) return;
+
+    function handleShortcut(event: KeyboardEvent) {
+      if (isEditableTarget(event.target)) return;
+      const key = event.key.toLowerCase();
+
+      if ((event.ctrlKey || event.metaKey) && event.key === "/") {
+        event.preventDefault();
+        setIsShortcutsOpen((open) => !open);
+        setShortcutPrefix("");
+        return;
+      }
+
+      if (isShortcutsOpen) return;
+
+      if (key === "r" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        event.preventDefault();
+        void loadDashboard();
+        setShortcutPrefix("");
+        return;
+      }
+
+      if (key === "g" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        event.preventDefault();
+        setShortcutPrefix("g");
+        return;
+      }
+
+      if (shortcutPrefix === "g") {
+        const visibleViews = new Set(
+          visibleNavItems.filter((item) => !item.disabled).map((item) => item.id),
+        );
+        const shortcut = navigationShortcuts.find(
+          (item) => item.sequenceKey === key && visibleViews.has(item.view),
+        );
+        if (shortcut) {
+          event.preventDefault();
+          selectView(shortcut.view);
+          resetActiveConversation(isToolView(shortcut.view) ? defaultPrompt(shortcut.view) : "");
+        }
+        setShortcutPrefix("");
+      }
+    }
+
+    window.addEventListener("keydown", handleShortcut);
+    return () => window.removeEventListener("keydown", handleShortcut);
+  }, [isShortcutsOpen, loadDashboard, selectView, session, shortcutPrefix, visibleNavItems]);
 
   function resetActiveConversation(nextPrompt = "") {
     setSessionId(undefined);
@@ -1228,6 +1462,19 @@ export function AIWorkspace(props: { initialView?: ViewId } = {}) {
                   {dashboardError}
                 </Badge>
               )}
+              {shortcutPrefix && (
+                <Badge variant="outline" className="hidden border-primary/40 text-primary sm:flex">
+                  Press next key...
+                </Badge>
+              )}
+              <Button
+                variant="outline"
+                size="icon"
+                onClick={() => setIsShortcutsOpen(true)}
+                title="Keyboard shortcuts"
+              >
+                <Keyboard className="h-4 w-4" />
+              </Button>
               <Button
                 variant="outline"
                 onClick={() => loadDashboard()}
@@ -1476,6 +1723,23 @@ export function AIWorkspace(props: { initialView?: ViewId } = {}) {
             </div>
           </div>
         </main>
+        <KeyboardShortcutsDialog
+          open={isShortcutsOpen}
+          shortcuts={visibleShortcutItems}
+          onOpenChange={setIsShortcutsOpen}
+          onRunShortcut={(shortcut) => {
+            if (shortcut.action === "refresh") {
+              void loadDashboard();
+              return;
+            }
+            if (shortcut.view) {
+              selectView(shortcut.view);
+              resetActiveConversation(
+                isToolView(shortcut.view) ? defaultPrompt(shortcut.view) : "",
+              );
+            }
+          }}
+        />
       </div>
     </div>
   );
@@ -1483,6 +1747,89 @@ export function AIWorkspace(props: { initialView?: ViewId } = {}) {
 
 export function DashboardPage(props: { initialViewSlug?: string }) {
   return <AIWorkspace initialView={viewFromSlug(props.initialViewSlug) ?? "dashboard"} />;
+}
+
+function KeyboardShortcutsDialog(props: {
+  open: boolean;
+  shortcuts: ShortcutItem[];
+  onOpenChange: (open: boolean) => void;
+  onRunShortcut: (shortcut: ShortcutItem) => void;
+}) {
+  const groupedShortcuts = props.shortcuts.reduce(
+    (groups, shortcut) => {
+      groups[shortcut.group].push(shortcut);
+      return groups;
+    },
+    {
+      "Global Actions": [] as ShortcutItem[],
+      Navigation: [] as ShortcutItem[],
+    },
+  );
+
+  return (
+    <CommandDialog open={props.open} onOpenChange={props.onOpenChange}>
+      <div className="border-b px-4 py-4">
+        <h2 className="font-display text-2xl font-semibold">Keyboard shortcuts</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Browse and search available keyboard shortcuts.
+        </p>
+      </div>
+      <CommandInput placeholder="Search shortcuts..." />
+      <CommandList className="max-h-[60vh]">
+        <CommandEmpty>No shortcuts found.</CommandEmpty>
+        {groupedShortcuts["Global Actions"].length ? (
+          <CommandGroup heading="Global Actions">
+            {groupedShortcuts["Global Actions"].map((shortcut) => (
+              <KeyboardShortcutItem
+                key={shortcut.id}
+                shortcut={shortcut}
+                onSelect={() => {
+                  props.onRunShortcut(shortcut);
+                  props.onOpenChange(false);
+                }}
+              />
+            ))}
+          </CommandGroup>
+        ) : null}
+        <CommandSeparator />
+        {groupedShortcuts.Navigation.length ? (
+          <CommandGroup heading="Navigation">
+            {groupedShortcuts.Navigation.map((shortcut) => (
+              <KeyboardShortcutItem
+                key={shortcut.id}
+                shortcut={shortcut}
+                onSelect={() => {
+                  props.onRunShortcut(shortcut);
+                  props.onOpenChange(false);
+                }}
+              />
+            ))}
+          </CommandGroup>
+        ) : null}
+      </CommandList>
+    </CommandDialog>
+  );
+}
+
+function KeyboardShortcutItem(props: { shortcut: ShortcutItem; onSelect: () => void }) {
+  return (
+    <CommandItem
+      value={`${props.shortcut.group} ${props.shortcut.label}`}
+      onSelect={props.onSelect}
+    >
+      <span>{props.shortcut.label}</span>
+      <CommandShortcut className="flex items-center gap-1 tracking-normal">
+        {props.shortcut.keys.map((key, index) => (
+          <span key={`${props.shortcut.id}-${key}-${index}`} className="flex items-center gap-1">
+            {index > 0 && <span className="text-muted-foreground/70">then</span>}
+            <kbd className="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[11px] text-foreground shadow-sm">
+              {key}
+            </kbd>
+          </span>
+        ))}
+      </CommandShortcut>
+    </CommandItem>
+  );
 }
 
 function DashboardOverview(props: {
@@ -1519,57 +1866,50 @@ function DashboardOverview(props: {
     Math.round(((props.totalXp - levelStartXp) / (nextLevelXp - levelStartXp)) * 100),
   );
   const recommendations = buildRecommendations(props.dashboard, props.weekTotals);
+  const primaryTools = toolCards.filter((tool) =>
+    ["homework_helper", "quiz_generator", "study_planner"].includes(tool.id),
+  );
+  const nextActions = recommendations.slice(0, 2);
 
   return (
-    <div className="grid gap-6 xl:grid-cols-[1fr_360px]">
-      <div className="space-y-6">
-        <section className="rounded-lg border border-border/60 bg-card p-5">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div>
-              <Badge variant="outline" className="mb-3">
-                Student dashboard
-              </Badge>
-              <h2 className="font-display text-4xl font-semibold">
-                Good morning, {firstName(props.studentName)}
-              </h2>
-              <p className="mt-2 text-muted-foreground">
-                You have {dueTasks.length} tasks due today and {props.dashboard?.cardsDueCount ?? 0}{" "}
-                flashcards to review. AI responses are tuned for{" "}
-                {formatAcademicLevel(props.academicLevel).toLowerCase()}.
-              </p>
-            </div>
-            <div className="rounded-lg bg-primary px-4 py-3 text-primary-foreground">
-              <div className="text-sm opacity-80">Total XP</div>
-              <div className="text-2xl font-semibold">{props.totalXp.toLocaleString()}</div>
-            </div>
+    <div className="w-full space-y-6">
+      <section className="rounded-lg border border-border/60 bg-card p-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="max-w-3xl">
+            <Badge variant="outline" className="mb-3">
+              Student dashboard
+            </Badge>
+            <h2 className="font-display text-4xl font-semibold">
+              Good morning, {firstName(props.studentName)}
+            </h2>
+            <p className="mt-2 text-muted-foreground">
+              Focus on today: {dueTasks.length} task{dueTasks.length === 1 ? "" : "s"} due,{" "}
+              {props.dashboard?.cardsDueCount ?? 0} flashcards to review, and AI help tuned for{" "}
+              {formatAcademicLevel(props.academicLevel).toLowerCase()}.
+            </p>
           </div>
-        </section>
-
-        <div className="grid gap-4 md:grid-cols-4">
-          <MetricCard
-            icon={Flame}
-            label="Streak"
-            value={`${props.streak} days`}
-            note="Personal best"
-          />
-          <MetricCard
-            icon={Zap}
-            label="XP this week"
-            value={props.weekTotals.xp}
-            note="From sessions"
-          />
-          <MetricCard
-            icon={CalendarDays}
-            label="Study time"
-            value={`${(props.weekTotals.minutes / 60).toFixed(1)} hrs`}
-            note="This week"
-          />
-          <MetricCard icon={Brain} label="Quiz avg" value={averageQuizScore} note="This week" />
+          <div className="w-full rounded-lg bg-primary px-4 py-3 text-primary-foreground sm:w-auto">
+            <div className="text-sm opacity-80">Total XP</div>
+            <div className="text-2xl font-semibold">{props.totalXp.toLocaleString()}</div>
+          </div>
         </div>
+      </section>
 
-        <Section title="Jump back in">
-          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-            {toolCards.map((tool) => (
+      <div className="grid gap-4 md:grid-cols-3">
+        <MetricCard icon={Flame} label="Streak" value={`${props.streak} days`} note="Keep going" />
+        <MetricCard
+          icon={CalendarDays}
+          label="Study time"
+          value={`${(props.weekTotals.minutes / 60).toFixed(1)} hrs`}
+          note="This week"
+        />
+        <MetricCard icon={Brain} label="Quiz avg" value={averageQuizScore} note="This week" />
+      </div>
+
+      <div className="grid gap-6 xl:grid-cols-[1.1fr_0.9fr]">
+        <Section title="Start here">
+          <div className="grid gap-3 md:grid-cols-3">
+            {primaryTools.map((tool) => (
               <button
                 key={tool.id}
                 type="button"
@@ -1584,16 +1924,24 @@ function DashboardOverview(props: {
               </button>
             ))}
           </div>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => props.onSelectView("saved_history")}>
+              View history
+            </Button>
+            <Button variant="outline" onClick={() => props.onSelectView("analytics")}>
+              Open analytics
+            </Button>
+          </div>
         </Section>
 
-        <Section title="Recommended next steps">
-          <div className="grid gap-3 md:grid-cols-3">
-            {recommendations.map((item) => (
+        <Section title="Next best steps">
+          <div className="space-y-3">
+            {nextActions.map((item) => (
               <button
                 key={item.view}
                 type="button"
                 onClick={() => props.onSelectView(item.view)}
-                className="rounded-lg border border-border/60 bg-background/40 p-4 text-left transition hover:border-primary/50 hover:bg-primary/5"
+                className="w-full rounded-lg border border-border/60 bg-background/40 p-4 text-left transition hover:border-primary/50 hover:bg-primary/5"
               >
                 <div className="flex items-center gap-2 font-medium">
                   <item.icon className="h-4 w-4 text-primary" />
@@ -1604,88 +1952,72 @@ function DashboardOverview(props: {
             ))}
           </div>
         </Section>
+      </div>
 
-        <div className="grid gap-6 xl:grid-cols-[1fr_320px]">
-          <Section title="Today's tasks">
-            {tasks.length ? (
-              <div className="space-y-3">
-                {tasks.slice(0, 4).map((task) => (
-                  <div
-                    key={task.id}
-                    className="flex items-center justify-between rounded-lg border border-border/60 bg-background/40 p-3"
-                  >
-                    <div>
-                      <div
-                        className={
-                          task.completed ? "font-medium line-through opacity-60" : "font-medium"
-                        }
-                      >
-                        {task.title}
-                      </div>
-                      <div className="text-sm text-muted-foreground">{formatTaskTime(task)}</div>
-                    </div>
-                    <Badge variant={task.completed ? "default" : "outline"}>
-                      {task.completed ? "Done" : "Due"}
-                    </Badge>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <EmptyState title="No tasks today" body="Add real study tasks from Planner." />
-            )}
-          </Section>
-
-          <Section title="XP to next level">
-            <div className="text-2xl font-semibold">
-              {props.totalXp.toLocaleString()} / {nextLevelXp.toLocaleString()} XP
-            </div>
-            <p className="mt-1 text-sm text-muted-foreground">Level {level}</p>
-            <Progress className="mt-5" value={levelProgress} />
-            <div className="mt-5 grid grid-cols-3 gap-2 text-center text-sm">
-              <BadgeIcon icon="W" label="Week warrior" />
-              <BadgeIcon icon="Q" label="Quiz ace" />
-              <BadgeIcon icon="X" label="XP pro" />
-            </div>
-          </Section>
-        </div>
-
-        <Section title="Recent activity">
-          {recent.length ? (
-            <div className="space-y-2">
-              {recent.map((item) => (
+      <div className="grid gap-6 xl:grid-cols-[1fr_320px]">
+        <Section title="Today's tasks">
+          {tasks.length ? (
+            <div className="space-y-3">
+              {tasks.slice(0, 3).map((task) => (
                 <div
-                  key={item.key}
-                  className="flex items-center justify-between gap-4 rounded-lg border border-border/60 bg-background/40 p-3"
+                  key={task.id}
+                  className="flex items-center justify-between rounded-lg border border-border/60 bg-background/40 p-3"
                 >
                   <div>
-                    <div className="break-words font-medium">{item.title}</div>
-                    <div className="text-sm text-muted-foreground">
-                      {item.meta} - {item.time}
+                    <div
+                      className={
+                        task.completed ? "font-medium line-through opacity-60" : "font-medium"
+                      }
+                    >
+                      {task.title}
                     </div>
+                    <div className="text-sm text-muted-foreground">{formatTaskTime(task)}</div>
                   </div>
-                  <Badge variant="outline">{item.xp}</Badge>
+                  <Badge variant={task.completed ? "default" : "outline"}>
+                    {task.completed ? "Done" : "Due"}
+                  </Badge>
                 </div>
               ))}
             </div>
           ) : (
-            <EmptyState
-              title="No sessions yet"
-              body="Start any AI tool and your real history will appear here."
-            />
+            <EmptyState title="No tasks today" body="Add real study tasks from Planner." />
           )}
+        </Section>
+
+        <Section title="Level progress">
+          <div className="text-2xl font-semibold">
+            {props.totalXp.toLocaleString()} / {nextLevelXp.toLocaleString()} XP
+          </div>
+          <p className="mt-1 text-sm text-muted-foreground">Level {level}</p>
+          <Progress className="mt-5" value={levelProgress} />
         </Section>
       </div>
 
-      <div className="space-y-6">
-        <LeaderboardPanel rows={props.dashboard?.leaderboard ?? []} />
-        <Section title="Profile">
-          <InfoRow label="Name" value={props.studentName} />
-          <InfoRow label="Grade" value={props.grade ? `Grade ${props.grade}` : "Not set"} />
-          <InfoRow label="Academic level" value={formatAcademicLevel(props.academicLevel)} />
-          <InfoRow label="Plan" value={formatSubscriptionPlan(props.subscriptionPlan)} />
-          <InfoRow label="Sessions this month" value={props.dashboard?.monthSessionCount ?? 0} />
-        </Section>
-      </div>
+      <Section title="Recent activity">
+        {recent.length ? (
+          <div className="space-y-2">
+            {recent.slice(0, 4).map((item) => (
+              <div
+                key={item.key}
+                className="flex items-center justify-between gap-4 rounded-lg border border-border/60 bg-background/40 p-3"
+              >
+                <div>
+                  <div className="line-clamp-1 break-words font-medium">{item.title}</div>
+                  <div className="text-sm text-muted-foreground">
+                    {item.meta} - {item.time}
+                  </div>
+                </div>
+                <Badge variant="outline">{item.xp}</Badge>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <EmptyState
+            title="No sessions yet"
+            body="Start any AI tool and your real history will appear here."
+          />
+        )}
+      </Section>
     </div>
   );
 }
@@ -5416,17 +5748,6 @@ function MetricCard(props: {
       <div className="text-sm text-muted-foreground">{props.label}</div>
       <div className="mt-1 text-2xl font-semibold">{props.value}</div>
       <div className="mt-1 text-sm text-muted-foreground">{props.note}</div>
-    </div>
-  );
-}
-
-function BadgeIcon(props: { icon: string; label: string }) {
-  return (
-    <div className="rounded-lg border border-border/60 bg-background/50 p-2">
-      <div className="mx-auto flex h-8 w-8 items-center justify-center rounded-lg bg-accent/15 font-semibold text-accent">
-        {props.icon}
-      </div>
-      <div className="mt-2 text-xs text-muted-foreground">{props.label}</div>
     </div>
   );
 }
