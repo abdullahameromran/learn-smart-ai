@@ -9,7 +9,7 @@ import {
 } from "@tanstack/react-router";
 
 import { APP_NAME, BRAND_TAGLINE } from "@/components/brand";
-import faviconUrl from "@/assets/logo2.png?url";
+import faviconUrl from "@/assets/QIPStudy_Website_Logos_CORRECT/qipstudy_logo_transparent_300px.png?url";
 import appCss from "../styles.css?url";
 
 function NotFoundComponent() {
