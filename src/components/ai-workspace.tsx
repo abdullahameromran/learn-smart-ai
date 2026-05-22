@@ -837,6 +837,45 @@ const pricingFeatureRows: Array<{
   },
 ];
 
+const universityToolOptions = [
+  [
+    "Research paper assistant",
+    "research_paper",
+    "Improve thesis, argument flow, evidence, and academic structure.",
+    FileText,
+  ],
+  [
+    "APA / MLA citation support",
+    "citation_support",
+    "Format references and in-text citation guidance.",
+    PenLine,
+  ],
+  [
+    "Study material summarizer",
+    "material_summary",
+    "Summarize notes into key ideas, definitions, and exam points.",
+    BookOpen,
+  ],
+  [
+    "Presentation preparation",
+    "presentation_prep",
+    "Create outline, speaker notes, and practice prompts.",
+    Lightbulb,
+  ],
+  [
+    "University exam prep",
+    "university_exam_prep",
+    "Build review plans, practice questions, and weak-area drills.",
+    Brain,
+  ],
+  [
+    "Technical subject assistance",
+    "technical_subject",
+    "Explain CS, engineering, data, and technical concepts.",
+    Sigma,
+  ],
+] as const;
+
 export function AIWorkspace(props: { initialView?: ViewId } = {}) {
   const [session, setSession] = useState<Session | null>(null);
   const [authReady, setAuthReady] = useState(false);
@@ -1341,6 +1380,7 @@ export function AIWorkspace(props: { initialView?: ViewId } = {}) {
             id: result.session_id,
             type: dbTypeForTool(type),
             subject: requestSubject,
+            metadata: metadataOverride ?? null,
             title: existing?.title ?? trimmedPrompt.slice(0, 80),
             xp_earned: result.xp_earned || existing?.xp_earned || 0,
             created_at: new Date().toISOString(),
@@ -1369,7 +1409,7 @@ export function AIWorkspace(props: { initialView?: ViewId } = {}) {
     try {
       const messages = await getSessionMessages(selectedSession.id);
       const selectedMessages = selectHistoryMessages(messages);
-      selectView(viewForSessionType(selectedSession.type));
+      selectView(viewForHistorySession(selectedSession, selectedMessages));
       setSessionId(selectedSession.id);
       setActiveMessages(selectedMessages);
       const lastUserMessage = [...selectedMessages]
@@ -1378,8 +1418,13 @@ export function AIWorkspace(props: { initialView?: ViewId } = {}) {
       const lastAssistantMessage = [...selectedMessages]
         .reverse()
         .find((message) => message.role === "assistant");
-      setSubmittedPrompt(lastUserMessage?.content ?? selectedSession.title ?? "");
-      setPrompt(lastUserMessage?.content ?? "");
+      const targetView = viewForHistorySession(selectedSession, selectedMessages);
+      const historyPrompt = cleanHistoryPromptForView(
+        targetView,
+        lastUserMessage?.content ?? selectedSession.title ?? "",
+      );
+      setSubmittedPrompt(historyPrompt);
+      setPrompt(historyPrompt);
       setResponse(lastAssistantMessage?.content ?? "");
       setStatus(
         selectedMessages.length ? "Loaded saved chat." : "No saved messages found for this item.",
@@ -1460,7 +1505,13 @@ export function AIWorkspace(props: { initialView?: ViewId } = {}) {
           }`}
         >
           <div className="mb-4 flex items-center justify-between">
-            <BrandLogo />
+            <a
+              href="/"
+              className="rounded-lg outline-none transition hover:opacity-85 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+              aria-label="Go to QIP Study landing page"
+            >
+              <BrandLogo />
+            </a>
             <div className="flex items-center gap-2">
               <ThemeToggle />
               <Button
@@ -3373,12 +3424,12 @@ function FlashcardStudyMode(props: {
               {props.activeCard.hint ? <Badge variant="outline">Hint available</Badge> : null}
             </div>
             <div className="flex min-h-[180px] items-center justify-center">
-              <p className="whitespace-pre-wrap text-center text-2xl font-semibold leading-9 md:text-3xl">
+              <p className="max-w-full whitespace-pre-wrap break-words text-center text-2xl font-semibold leading-9 md:text-3xl">
                 {props.activeCard.front}
               </p>
             </div>
             {props.activeCard.hint ? (
-              <div className="mt-6 rounded-lg border border-border/60 bg-background/70 p-3 text-sm text-muted-foreground">
+              <div className="mt-6 max-h-28 overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words rounded-lg border border-border/60 bg-background/70 p-3 text-left text-sm leading-6 text-muted-foreground">
                 Hint: {props.activeCard.hint}
               </div>
             ) : null}
@@ -3389,7 +3440,7 @@ function FlashcardStudyMode(props: {
               <span className="text-xs font-medium text-muted-foreground">Rate your memory</span>
             </div>
             <div className="flex min-h-[220px] items-center justify-center">
-              <p className="whitespace-pre-wrap text-center text-xl font-semibold leading-8 md:text-2xl">
+              <p className="max-w-full whitespace-pre-wrap break-words text-center text-xl font-semibold leading-8 md:text-2xl">
                 {props.activeCard.back}
               </p>
             </div>
@@ -4837,49 +4888,37 @@ function UniversityToolsView(props: {
   onOpenHistory: (session: RecentSession) => void;
   onPromptChange: (value: string) => void;
 }) {
-  const tools = [
-    [
-      "Research paper assistant",
-      "research_paper",
-      "Improve thesis, argument flow, evidence, and academic structure.",
-    ],
-    [
-      "APA / MLA citation support",
-      "citation_support",
-      "Format references and in-text citation guidance.",
-    ],
-    [
-      "Study material summarizer",
-      "material_summary",
-      "Summarize notes into key ideas, definitions, and exam points.",
-    ],
-    [
-      "Presentation preparation",
-      "presentation_prep",
-      "Create outline, speaker notes, and practice prompts.",
-    ],
-    [
-      "University exam prep",
-      "university_exam_prep",
-      "Build review plans, practice questions, and weak-area drills.",
-    ],
-    [
-      "Technical subject assistance",
-      "technical_subject",
-      "Explain CS, engineering, data, and technical concepts.",
-    ],
-  ];
-  const [selectedToolKey, setSelectedToolKey] = useState(tools[0][1]);
-  const selectedTool = tools.find((tool) => tool[1] === selectedToolKey) ?? tools[0];
+  const [selectedToolKey, setSelectedToolKey] = useState(universityToolOptions[0][1]);
+  const selectedTool =
+    universityToolOptions.find((tool) => tool[1] === selectedToolKey) ?? universityToolOptions[0];
   const history = (props.dashboard?.recentSessions ?? []).filter(
     (session) =>
       session.type === "university_tools" ||
       (session.type === "writing_assistant" && session.metadata?.university_tool === true),
   );
+  const activeHistory = history.find((session) => session.id === props.activeSessionId);
+  const activeDocumentType = activeHistory?.metadata?.document_type;
+  const cleanedPrompt = cleanHistoryPromptForView("university_tools", props.prompt);
 
-  function submit(tool: (typeof tools)[number]) {
+  useEffect(() => {
+    if (
+      typeof activeDocumentType === "string" &&
+      universityToolOptions.some((tool) => tool[1] === activeDocumentType)
+    ) {
+      setSelectedToolKey(activeDocumentType);
+    }
+  }, [activeDocumentType]);
+
+  useEffect(() => {
+    if (props.prompt && cleanedPrompt !== props.prompt) {
+      props.onPromptChange(cleanedPrompt);
+    }
+  }, [cleanedPrompt, props]);
+
+  function submit(tool: (typeof universityToolOptions)[number]) {
+    const material = cleanHistoryPromptForView("university_tools", props.prompt);
     props.onAsk(
-      `${tool[0]}:\n${props.prompt.trim()}\n\nProvide university-level academic support in clear markdown sections. Do not return JSON.`,
+      `${tool[0]}:\n${material}\n\nProvide university-level academic support in clear markdown sections. Do not return JSON.`,
       {
         document_type: tool[1],
         title: tool[0],
@@ -4891,7 +4930,7 @@ function UniversityToolsView(props: {
   }
 
   return (
-    <div className="grid h-[calc(100dvh-9rem)] min-h-0 overflow-hidden gap-6 xl:grid-cols-[420px_1fr]">
+    <div className="mt-4 grid h-[calc(100dvh-10rem)] min-h-0 overflow-hidden gap-6 sm:mt-6 xl:grid-cols-[420px_1fr]">
       <div className="min-h-0 space-y-6 overflow-y-auto pr-1">
         <Section title="University tools">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -4900,7 +4939,7 @@ function UniversityToolsView(props: {
           </div>
           <Label>Academic material</Label>
           <Textarea
-            value={props.prompt}
+            value={cleanedPrompt}
             onChange={(event) => props.onPromptChange(event.target.value)}
             placeholder="Paste your topic, requirements, research notes, citation needs, exam topics, or presentation brief..."
             className="mt-2 min-h-56"
@@ -4909,26 +4948,18 @@ function UniversityToolsView(props: {
             <Label>Choose support type</Label>
           </div>
           <div className="mt-3 grid gap-2">
-            {tools.map((tool) => (
-              <button
+            {universityToolOptions.map((tool) => (
+              <UniversityToolOption
                 key={tool[1]}
-                type="button"
+                tool={tool}
+                selected={selectedToolKey === tool[1]}
                 onClick={() => setSelectedToolKey(tool[1])}
-                className={`cursor-pointer rounded-lg border p-3 text-left transition hover:border-primary/50 hover:bg-primary/5 ${
-                  selectedToolKey === tool[1] ? "border-primary bg-primary/10" : "border-border/60"
-                }`}
-              >
-                <div className="flex items-center gap-2 font-medium">
-                  <FileText className="h-4 w-4 text-primary" />
-                  {tool[0]}
-                </div>
-                <p className="mt-1 text-sm leading-6 text-muted-foreground">{tool[2]}</p>
-              </button>
+              />
             ))}
           </div>
           <Button
             className="mt-5 w-full"
-            disabled={props.isBusy || !props.prompt.trim()}
+            disabled={props.isBusy || !cleanedPrompt.trim()}
             onClick={() => submit(selectedTool)}
           >
             {props.isBusy ? (
@@ -4976,6 +5007,32 @@ function UniversityToolsView(props: {
         </div>
       </Section>
     </div>
+  );
+}
+
+function UniversityToolOption(props: {
+  tool: (typeof universityToolOptions)[number];
+  selected: boolean;
+  onClick: () => void;
+}) {
+  const Icon = props.tool[3];
+
+  return (
+    <button
+      type="button"
+      onClick={props.onClick}
+      className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-left transition hover:border-primary/50 hover:bg-primary/5 ${
+        props.selected ? "border-primary bg-primary/10" : "border-border/60"
+      }`}
+    >
+      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-secondary text-primary shadow-sm">
+        <Icon className="h-5 w-5 stroke-[2.4]" aria-hidden="true" />
+      </span>
+      <span>
+        <span className="block font-medium">{props.tool[0]}</span>
+        <span className="mt-1 block text-sm leading-6 text-muted-foreground">{props.tool[2]}</span>
+      </span>
+    </button>
   );
 }
 
@@ -6597,6 +6654,37 @@ function viewForSessionType(type: string): ViewId {
   if (type === "flashcard") return "flashcard_generator";
   if (isToolView(type as ViewId)) return type as ViewId;
   return "dashboard";
+}
+
+function viewForHistorySession(session: RecentSession, messages: SessionMessage[] = []): ViewId {
+  const messageMetadata = messages.find((message) => message.metadata)?.metadata ?? null;
+  const metadata = session.metadata ?? messageMetadata;
+
+  if (
+    session.type === "university_tools" ||
+    metadata?.university_tool === true ||
+    (session.type === "writing_assistant" && typeof metadata?.document_type === "string")
+  ) {
+    return "university_tools";
+  }
+
+  return viewForSessionType(session.type);
+}
+
+function cleanHistoryPromptForView(view: ViewId, value: string) {
+  if (view !== "university_tools") return value;
+
+  const toolNames = universityToolOptions
+    .map(([name]) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    .join("|");
+
+  return value
+    .replace(new RegExp(`^(${toolNames}):\\s*`, "i"), "")
+    .replace(
+      /\s*Provide university-level academic support in clear markdown sections\. Do not return JSON\.?\s*$/i,
+      "",
+    )
+    .trim();
 }
 
 function countWords(value: string) {

@@ -115,6 +115,24 @@ function RootShell({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
       <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `
+              (function() {
+                try {
+                  var theme = localStorage.getItem("lumen-theme");
+                  if (theme !== "dark" && theme !== "light") theme = "light";
+                  document.documentElement.classList.toggle("light", theme === "light");
+                  document.documentElement.classList.toggle("dark", theme === "dark");
+                  document.documentElement.style.colorScheme = theme;
+                } catch (_) {
+                  document.documentElement.classList.add("light");
+                  document.documentElement.style.colorScheme = "light";
+                }
+              })();
+            `,
+          }}
+        />
         <HeadContent />
       </head>
       <body>
