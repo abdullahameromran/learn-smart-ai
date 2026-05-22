@@ -9,7 +9,7 @@ import {
 } from "@tanstack/react-router";
 
 import { APP_NAME, BRAND_TAGLINE } from "@/components/brand";
-import faviconUrl from "@/assets/QIPStudy_Website_Logos_CORRECT/qipstudy_logo_transparent_300px.png?url";
+import faviconUrl from "@/assets/QIPStudy_Website_Logos_CORRECT/qipstudy_favicon.svg?url";
 import appCss from "../styles.css?url";
 
 function NotFoundComponent() {
@@ -95,7 +95,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         rel: "stylesheet",
         href: appCss,
       },
-      { rel: "icon", type: "image/png", href: faviconUrl },
+      { rel: "icon", type: "image/svg+xml", href: faviconUrl, sizes: "any" },
       { rel: "shortcut icon", href: faviconUrl },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
